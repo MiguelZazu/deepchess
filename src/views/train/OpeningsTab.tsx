@@ -7,7 +7,12 @@ import {
   ChevronDown,
   Dices,
   Flame,
+  GitBranch,
   GraduationCap,
+  HelpCircle,
+  Swords,
+  Target,
+  UserRound,
   Lightbulb,
   Loader2,
   Play,
@@ -24,7 +29,11 @@ import { hexA } from '../../lib/appearance';
 import { t, tr } from '../../i18n';
 import {
   bestStreak,
+  dueAt,
+  isDue,
   lineKey,
+  lineMoves,
+  markUnderstood,
   loadCourses,
   loadProgress,
   recordRun,
@@ -35,8 +44,12 @@ import {
   type Progress,
 } from '../../lib/openingCourses';
 import { localSan, useCourseDrill, type DrillMode } from '../../lib/useCourseDrill';
+import { dueItems, pickNext, questionsFor } from '../../lib/openingTools';
+import { MyOpenings, OpeningPuzzles, PlayFromHere, QuizPanel, TreeView } from './OpeningExtras';
 
-type Mode = 'courses' | 'practice' | 'streak';
+type Mode = 'courses' | 'mine' | 'practice' | 'streak';
+const IDEA_ARROW = 'rgba(66, 135, 245, 0.78)';
+const IDEA_SQUARE = 'rgba(66, 135, 245, 0.32)';
 
 export function OpeningsTab() {
   const [courses, setCourses] = useState<Course[] | null>(null);
@@ -55,9 +68,15 @@ export function OpeningsTab() {
     return m;
   }, [courses]);
   const learned = useMemo(() => Object.entries(progress).filter(([k, p]) => p.learned && byKey.has(k)).map(([k]) => byKey.get(k)!), [progress, byKey]);
+  const due = useMemo(() => dueItems(learned, progress).length, [learned, progress]);
 
   const record = (line: CourseLine, perfect: boolean) => {
     const p = recordRun(loadProgress(), lineKey(line), perfect);
+    saveProgress(p);
+    setProgress(p);
+  };
+  const understood = (line: CourseLine) => {
+    const p = markUnderstood(loadProgress(), lineKey(line));
     saveProgress(p);
     setProgress(p);
   };
@@ -87,7 +106,8 @@ export function OpeningsTab() {
         <TopBarSlot>
           <select value={mode} onChange={(e) => switchMode(e.target.value as Mode)} aria-label={t('Modo')}>
             <option value="courses">{t('Aperturas')}</option>
-            <option value="practice">{t('Práctica')}</option>
+            <option value="mine">{t('Tus aperturas')}</option>
+            <option value="practice">{due ? t('Práctica ({n} para hoy)', { n: due }) : t('Práctica')}</option>
             <option value="streak">{t('Aleatorio (racha)')}</option>
           </select>
         </TopBarSlot>
@@ -97,8 +117,12 @@ export function OpeningsTab() {
           <button className={mode === 'courses' ? 'active' : ''} onClick={() => switchMode('courses')}>
             <GraduationCap size={16} /> {t('Aperturas')}
           </button>
+          <button className={mode === 'mine' ? 'active' : ''} onClick={() => switchMode('mine')}>
+            <UserRound size={16} /> {t('Tus aperturas')}
+          </button>
           <button className={mode === 'practice' ? 'active' : ''} onClick={() => switchMode('practice')}>
             <Dices size={16} /> {t('Práctica')}
+            {due > 0 && <span className="due-dot">{due}</span>}
           </button>
           <button className={mode === 'streak' ? 'active' : ''} onClick={() => switchMode('streak')}>
             <Flame size={16} /> {t('Aleatorio (racha)')}
@@ -109,24 +133,38 @@ export function OpeningsTab() {
       {mode === 'courses' &&
         (course ? (
           <CourseView
+            key={course.id}
             course={course}
+            courses={courses}
             lineId={open!.line}
             progress={progress}
             onLine={(line) => setOpen({ course: course.id, line })}
             onBack={() => setOpen(null)}
             onResult={record}
+            onUnderstood={understood}
           />
         ) : (
           <CourseGrid
             courses={courses}
             progress={progress}
+            due={due}
+            onReview={() => switchMode('practice')}
             onOpen={(c) => {
               const first = c.lines.find((l) => !progress[lineKey(l)]?.learned) ?? c.lines[0];
               setOpen({ course: c.id, line: first.id });
             }}
           />
         ))}
-      {mode === 'practice' && <Practice learned={learned} onResult={record} onGo={() => switchMode('courses')} />}
+      {mode === 'mine' && (
+        <MyOpenings
+          courses={courses}
+          onOpen={(c, l) => {
+            switchMode('courses');
+            setOpen({ course: c.id, line: l.id });
+          }}
+        />
+      )}
+      {mode === 'practice' && <Practice learned={learned} progress={progress} onResult={record} onGo={() => switchMode('courses')} />}
       {mode === 'streak' && <Streak learned={learned} onResult={record} onGo={() => switchMode('courses')} />}
     </div>
   );
@@ -134,7 +172,19 @@ export function OpeningsTab() {
 
 // ------------------------------------------------------------------ grid of cards
 
-function CourseGrid({ courses, progress, onOpen }: { courses: Course[]; progress: Progress; onOpen: (c: Course) => void }) {
+function CourseGrid({
+  courses,
+  progress,
+  due,
+  onReview,
+  onOpen,
+}: {
+  courses: Course[];
+  progress: Progress;
+  due: number;
+  onReview: () => void;
+  onOpen: (c: Course) => void;
+}) {
   const [q, setQ] = useState('');
   const [side, setSide] = useState<'all' | 'white' | 'black'>('all');
   const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
@@ -145,11 +195,13 @@ function CourseGrid({ courses, progress, onOpen }: { courses: Course[]; progress
   const rest = list.filter((c) => !c.guided);
   const card = (c: Course) => {
     const done = c.lines.filter((l) => progress[lineKey(l)]?.learned).length;
+    const toReview = c.lines.filter((l) => isDue(progress[lineKey(l)])).length;
     return (
       <button key={c.id} className={`course-card ${c.guided ? 'guided' : ''}`} onClick={() => onOpen(c)}>
         <div className="cc-top">
           <span className={`piece-dot ${c.side}`} title={c.side === 'white' ? t('Juegas con blancas') : t('Juegas con negras')} />
           <span className="eco">{c.eco}</span>
+          {toReview > 0 && <span className="cc-due">{t('{n} para repasar', { n: toReview })}</span>}
           {c.guided && (
             <span className="cc-level" title={t('Dificultad')}>
               {Array.from({ length: 3 }, (_, i) => (
@@ -173,6 +225,16 @@ function CourseGrid({ courses, progress, onOpen }: { courses: Course[]; progress
   };
   return (
     <div className="course-grid-wrap">
+      {due > 0 && (
+        <button className="card review-banner" onClick={onReview}>
+          <RotateCcw size={18} />
+          <span>
+            <b>{due === 1 ? t('Tienes 1 variante para repasar hoy') : t('Tienes {n} variantes para repasar hoy', { n: due })}</b>
+            <span className="muted">{t('Repasarlas justo cuando toca es lo que hace que no se olviden.')}</span>
+          </span>
+          <ArrowRight size={18} />
+        </button>
+      )}
       <div className="course-filters">
         <label className="search">
           <Search size={16} />
@@ -221,21 +283,29 @@ const numberedLocal = (moves: string[]) => moves.map((m, i) => (i % 2 === 0 ? `$
 
 function CourseView({
   course,
+  courses,
   lineId,
   progress,
   onLine,
   onBack,
   onResult,
+  onUnderstood,
 }: {
   course: Course;
+  courses: Course[];
   lineId: string;
   progress: Progress;
   onLine: (id: string) => void;
   onBack: () => void;
   onResult: (l: CourseLine, perfect: boolean) => void;
+  onUnderstood: (l: CourseLine) => void;
 }) {
   const line = course.lines.find((l) => l.id === lineId) ?? course.lines[0];
   const [run, setRun] = useState(0);
+  // Phases of a line: learn it with the explanations, answer why, play it from memory, review it.
+  const [phase, setPhase] = useState<'learn' | 'quiz' | 'practice' | 'play' | 'puzzles'>('learn');
+  useEffect(() => setPhase((p) => (p === 'puzzles' ? p : 'learn')), [lineId]);
+  const lp = progress[lineKey(line)];
   // The course introduction opens the first variation (and any variation until you start learning).
   const showIntro = line === course.lines[0] || !course.lines.some((l) => progress[lineKey(l)]);
   const done = course.lines.filter((l) => progress[lineKey(l)]?.learned).length;
@@ -248,8 +318,52 @@ function CourseView({
   };
   const label = (l: CourseLine) => `${progress[lineKey(l)]?.learned ? '✓ ' : ''}${l.trap ? '⚠ ' : ''}${tr(l.name)}`;
   const mobile = useIsMobile();
-  const [theoryOpen, setTheoryOpen] = useState(false);
+  const [sheet, setSheet] = useState<'theory' | 'tree' | null>(null);
   const theoryEl = course.theory ? <TheoryView course={course} line={line} /> : undefined;
+  const treeEl = course.lines.length > 1 ? <TreeView course={course} progress={progress} active={line} onPick={(l) => { setSheet(null); onLine(l.id); }} /> : undefined;
+  const questions = useMemo(() => (course.guided ? questionsFor(course, line, courses) : []), [course, line, courses]);
+  const endFen = useMemo(() => lineMoves(line).at(-1)?.after ?? '', [line]);
+  const [hasPuzzles, setHasPuzzles] = useState(false);
+  useEffect(() => {
+    import('./OpeningExtras').then((m) => m.loadOpeningPuzzles()).then((all) => setHasPuzzles((all[course.id]?.length ?? 0) > 0));
+  }, [course.id]);
+
+  if (phase === 'play' && endFen)
+    return <PlayFromHere key={lineKey(line)} fen={endFen} side={line.side} title={`${tr(course.name)} · ${tr(line.name)}`} onBack={() => setPhase('learn')} />;
+  if (phase === 'puzzles') return <OpeningPuzzles course={course} onBack={() => setPhase('learn')} />;
+  if (phase === 'quiz' && questions.length)
+    return (
+      <QuizScreen
+        line={line}
+        questions={questions}
+        onDone={(ok) => ok && onUnderstood(line)}
+        onClose={() => setPhase('learn')}
+      />
+    );
+
+  const days = lp?.learned ? Math.ceil((dueAt(lp) - Date.now()) / 86_400_000) : 0;
+  const phases = (
+    <div className="phases">
+      <button className={`ph ${lp?.learned ? 'ok' : ''} ${phase === 'learn' ? 'on' : ''}`} onClick={() => { setPhase('learn'); setRun(run + 1); }}>
+        <span className="ph-n">{lp?.learned ? <Check size={12} /> : 1}</span> {t('Aprender')}
+      </button>
+      <button
+        className={`ph ${lp?.understood ? 'ok' : ''}`}
+        disabled={!questions.length}
+        title={questions.length ? t('Preguntas: ¿por qué se juega cada jugada?') : t('Esta variante no tiene preguntas')}
+        onClick={() => setPhase('quiz')}
+      >
+        <span className="ph-n">{lp?.understood ? <Check size={12} /> : 2}</span> {t('Entender')}
+      </button>
+      <button className={`ph ${(lp?.perfect ?? 0) >= 2 ? 'ok' : ''} ${phase === 'practice' ? 'on' : ''}`} onClick={() => { setPhase('practice'); setRun(run + 1); }}>
+        <span className="ph-n">{(lp?.perfect ?? 0) >= 2 ? <Check size={12} /> : 3}</span> {t('Practicar')}
+      </button>
+      <span className={`ph static ${lp?.learned && days <= 0 ? 'due' : ''}`} title={t('Repaso espaciado: la variante vuelve a salir en Práctica cuando toca')}>
+        <span className="ph-n">4</span>{' '}
+        {!lp?.learned ? t('Repasar') : days <= 0 ? t('Repasar hoy') : days === 1 ? t('Repaso mañana') : t('Repaso en {n} días', { n: days })}
+      </span>
+    </div>
+  );
 
   const selectEl = (
           <select value={line.id} onChange={(e) => onLine(e.target.value)} aria-label={t('Variante')}>
@@ -297,8 +411,13 @@ function CourseView({
         <span className={`piece-dot ${line.side}`} />
         <b className="m-ch-name">{tr(course.name)}</b>
         <span className="spacer" />
+        {treeEl && (
+          <button className="icon-btn" onClick={() => setSheet('tree')} aria-label={t('Árbol de variantes')} title={t('Árbol de variantes')}>
+            <GitBranch size={18} />
+          </button>
+        )}
         {theoryEl && (
-          <button className="icon-btn" onClick={() => setTheoryOpen(true)} aria-label={t('Teoría')} title={t('Teoría')}>
+          <button className="icon-btn" onClick={() => setSheet('theory')} aria-label={t('Teoría')} title={t('Teoría')}>
             <BookOpen size={18} />
           </button>
         )}
@@ -307,10 +426,31 @@ function CourseView({
         </span>
       </div>
       <div className="m-variant">{selectEl}</div>
+      {phases}
       {theoryEl && (
-        <Sheet open={theoryOpen} title={`${t('Teoría')} · ${tr(course.name)}`} onClose={() => setTheoryOpen(false)}>
+        <Sheet open={sheet === 'theory'} title={`${t('Teoría')} · ${tr(course.name)}`} onClose={() => setSheet(null)}>
           {theoryEl}
         </Sheet>
+      )}
+      {treeEl && (
+        <Sheet open={sheet === 'tree'} title={`${t('Árbol de variantes')} · ${tr(course.name)}`} onClose={() => setSheet(null)}>
+          {treeEl}
+        </Sheet>
+      )}
+    </>
+  );
+
+  const extrasEl = (status: string) => (
+    <>
+      {status === 'done' && questions.length > 0 && !lp?.understood && (
+        <button className="btn" onClick={() => setPhase('quiz')}>
+          <HelpCircle size={16} /> {t('¿Por qué?')}
+        </button>
+      )}
+      {(status === 'done' || status === 'failed') && endFen && (
+        <button className="btn" onClick={() => setPhase('play')} title={t('Sigue la partida contra Stockfish desde el final de la variante')}>
+          <Swords size={16} /> {t('Jugar desde aquí')}
+        </button>
       )}
     </>
   );
@@ -329,6 +469,11 @@ function CourseView({
               {t('{n} de {total} aprendidas', { n: done, total: course.lines.length })}
             </span>
           </div>
+          {hasPuzzles && (
+            <button className="btn small" onClick={() => setPhase('puzzles')}>
+              <Target size={15} /> {t('Problemas')}
+            </button>
+          )}
           <label className="variant-select">
             <span className="muted">{t('Variante')}</span>
             {selectEl}
@@ -337,18 +482,22 @@ function CourseView({
       )}
 
       <Drill
-        header={mobile ? mobileHead : undefined}
+        header={mobile ? mobileHead : phases}
         key={lineKey(line)}
         line={line}
-        mode="learn"
+        course={course}
+        mode={phase === 'practice' ? 'practice' : 'learn'}
         runId={run}
-        onResult={(p) => onResult(line, p)}
+        onResult={(p, l) => onResult(l, p)}
         theory={mobile ? undefined : theoryEl}
+        tree={mobile ? undefined : treeEl}
         preface={
-          showIntro
+          showIntro && phase === 'learn'
             ? tr(course.intro) +
               (course.ideas.length ? `\n\n${t('Ideas clave')}:\n${course.ideas.map((x) => `• ${tr(x)}`).join('\n')}` : '')
-            : undefined
+            : phase === 'practice'
+              ? t('Práctica de la variante: juega de memoria, sin indicaciones. La pista cuenta como error.')
+              : undefined
         }
         actions={(status) =>
           status === 'done' || status === 'failed' ? (
@@ -356,17 +505,80 @@ function CourseView({
               <button className="btn" onClick={() => setRun(run + 1)}>
                 <RotateCcw size={16} /> {t('Repetir')}
               </button>
+              {extrasEl(status)}
               <button className="btn primary" onClick={() => onLine(nextLine().id)}>
                 {t('Siguiente variante')} <ArrowRight size={16} />
               </button>
             </>
           ) : (
-            <button className="btn ghost" onClick={() => setRun(run + 1)}>
-              <RotateCcw size={16} /> {t('Reiniciar')}
-            </button>
+            <>
+              <button className="btn ghost" onClick={() => setRun(run + 1)}>
+                <RotateCcw size={16} /> {t('Reiniciar')}
+              </button>
+              {mobile && hasPuzzles && (
+                <button className="btn ghost" onClick={() => setPhase('puzzles')}>
+                  <Target size={16} /> {t('Problemas')}
+                </button>
+              )}
+            </>
           )
         }
       />
+    </div>
+  );
+}
+
+/** «Why?» questions on the board: the move asked about is drawn as an arrow. */
+function QuizScreen({
+  line,
+  questions,
+  onDone,
+  onClose,
+}: {
+  line: CourseLine;
+  questions: ReturnType<typeof questionsFor>;
+  onDone: (allRight: boolean) => void;
+  onClose: () => void;
+}) {
+  const moves = useMemo(() => lineMoves(line), [line]);
+  const [ply, setPly] = useState<number | null>(null);
+  const mobile = useIsMobile();
+  const m = ply === null ? moves.at(-1) : moves[ply];
+  const fen = ply === null ? (moves.at(-1)?.after ?? '') : moves[ply].before;
+  const board = (
+    <Board
+      id="quiz-board"
+      fen={fen}
+      orientation={line.side}
+      lastMove={ply === null && m ? { from: m.from, to: m.to } : undefined}
+      arrows={ply !== null && m ? [{ from: m.from, to: m.to, color: IDEA_ARROW }] : []}
+    />
+  );
+  const panel = (
+    <div className="card ctc">
+      <div className="ct-head">
+        <span className="ct-avatar">
+          <HelpCircle size={18} />
+        </span>
+        <div className="ct-who">
+          <b>{t('Entender: ¿por qué?')}</b>
+          <span className="muted">{tr(line.name)}</span>
+        </div>
+      </div>
+      <QuizPanel questions={questions} onBoard={setPly} onDone={onDone} onClose={onClose} />
+    </div>
+  );
+  if (mobile)
+    return (
+      <MScreen className="m-drill">
+        <div className="m-ct">{panel}</div>
+        <FitBoard>{board}</FitBoard>
+      </MScreen>
+    );
+  return (
+    <div className="train-layout">
+      <section className="board-col">{board}</section>
+      <aside className="panel ct-panel">{panel}</aside>
     </div>
   );
 }
@@ -414,7 +626,8 @@ function TheoryView({ course, line }: { course: Course; line: CourseLine }) {
 // ------------------------------------------------------------------ board + coach panel
 
 function Drill({
-  line,
+  line: lineProp,
+  course,
   mode,
   runId,
   onResult,
@@ -422,19 +635,28 @@ function Drill({
   actions,
   header,
   theory,
+  tree,
+  hideName,
 }: {
   line: CourseLine;
+  course?: Course;
   mode: DrillMode;
   runId: number;
-  onResult: (perfect: boolean) => void;
+  onResult: (perfect: boolean, line: CourseLine) => void;
   preface?: string;
   actions: (status: string) => ReactNode;
   header?: ReactNode;
   theory?: ReactNode; // desktop: shown in a «Teoría» tab next to the coach
+  tree?: ReactNode; // desktop: «Árbol» tab
+  hideName?: boolean; // practice: the variation is revealed at the end
 }) {
-  const [tab, setTab] = useState<'coach' | 'theory'>('coach');
+  const [tab, setTab] = useState<'coach' | 'theory' | 'tree'>('coach');
   const look = useLook();
-  const d = useCourseDrill(line, mode, onResult, runId, preface);
+  const d = useCourseDrill(lineProp, mode, onResult, runId, preface, course);
+  const line = d.line ?? lineProp;
+  const ended = d.status === 'done' || d.status === 'failed';
+  const shownName = hideName && !ended ? t('Variante oculta: la elige el rival') : tr(line.name);
+  const ideas = mode === 'learn' && d.drawing ? d.drawing : undefined;
   const logRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = logRef.current;
@@ -450,7 +672,11 @@ function Drill({
       orientation={line.side}
       lastMove={d.lastMove}
       badge={d.badge}
-      arrows={d.hintArrow ? [{ ...d.hintArrow, color: hexA(look.bestArrow, 0.9) }] : []}
+      arrows={[
+        ...(ideas?.arrows ?? []).map((a) => ({ ...a, color: IDEA_ARROW })),
+        ...(d.hintArrow ? [{ ...d.hintArrow, color: hexA(look.bestArrow, 0.9) }] : []),
+      ]}
+      highlights={ideas?.squares.length ? Object.fromEntries(ideas.squares.map((q) => [q, IDEA_SQUARE])) : undefined}
       onMove={d.status === 'play' ? d.onMove : undefined}
       premove
     />
@@ -518,7 +744,7 @@ function Drill({
             </span>
             <div className="ct-who">
               <b>{t('Entrenador')}</b>
-              <span className="muted">{tr(line.name)}</span>
+              <span className="muted">{shownName}</span>
             </div>
             {d.errors > 0 && (
               <span className="ct-errors" title={t('Errores')}>
@@ -526,18 +752,27 @@ function Drill({
               </span>
             )}
           </div>
-          {theory && (
+          {(theory || tree) && (
             <div className="segmented ct-tabs">
               <button className={tab === 'coach' ? 'active' : ''} onClick={() => setTab('coach')}>
                 <GraduationCap size={15} /> {t('Entrenador')}
               </button>
-              <button className={tab === 'theory' ? 'active' : ''} onClick={() => setTab('theory')}>
-                <BookOpen size={15} /> {t('Teoría')}
-              </button>
+              {tree && (
+                <button className={tab === 'tree' ? 'active' : ''} onClick={() => setTab('tree')}>
+                  <GitBranch size={15} /> {t('Árbol')}
+                </button>
+              )}
+              {theory && (
+                <button className={tab === 'theory' ? 'active' : ''} onClick={() => setTab('theory')}>
+                  <BookOpen size={15} /> {t('Teoría')}
+                </button>
+              )}
             </div>
           )}
           {theory && tab === 'theory' ? (
             <div className="ct-theory">{theory}</div>
+          ) : tree && tab === 'tree' ? (
+            <div className="ct-theory">{tree}</div>
           ) : (
             <>
               <div className="cc-bar thin">
@@ -588,35 +823,66 @@ function PickedHeader({ p, extra }: { p: Picked; extra?: ReactNode }) {
   );
 }
 
-function Practice({ learned, onResult, onGo }: { learned: Picked[]; onResult: (l: CourseLine, p: boolean) => void; onGo: () => void }) {
-  const [cur, setCur] = useState<Picked | null>(() => (learned.length ? pickRandom(learned) : null));
+function Practice({
+  learned,
+  progress,
+  onResult,
+  onGo,
+}: {
+  learned: Picked[];
+  progress: Progress;
+  onResult: (l: CourseLine, p: boolean) => void;
+  onGo: () => void;
+}) {
+  const [cur, setCur] = useState<Picked | null>(() => pickNext(learned, progress));
   const [run, setRun] = useState(0);
+  const [played, setPlayed] = useState<CourseLine | null>(null);
+  const due = dueItems(learned, progress).length;
   if (!cur) return <NoneLearned onGo={onGo} />;
+  const next = () => {
+    setPlayed(null);
+    setCur(pickNext(learned, loadProgress(), cur.line));
+  };
+  const reviewing = isDue(progress[lineKey(cur.line)]) || !!played;
   return (
     <Drill
-      key={lineKey(cur.line)}
+      key={`${lineKey(cur.line)}-${run}`}
       line={cur.line}
+      course={cur.course}
       mode="practice"
       runId={run}
-      onResult={(p) => onResult(cur.line, p)}
+      hideName
+      onResult={(p, l) => {
+        setPlayed(l);
+        onResult(l, p);
+      }}
       header={
         <>
-          <p className="fine-print">{t('Práctica: una variante aprendida al azar. Juega de memoria; la pista cuenta como error.')}</p>
-          <PickedHeader p={cur} extra={<span className="chip">{t('{n} aprendidas', { n: learned.length })}</span>} />
+          <p className="fine-print">
+            {t('Práctica con repaso espaciado: primero salen las variantes que toca repasar; el rival elige la rama, así que no sabrás cuál es hasta el final. La pista cuenta como error.')}
+          </p>
+          <div className="card picked">
+            <span className={`piece-dot ${cur.line.side}`} />
+            <div>
+              <b>{tr(cur.course.name)}</b>
+              <div className="muted">{played ? tr(played.name) : reviewing ? t('Repaso') : t('Práctica libre')}</div>
+            </div>
+            <span className={`chip ${due ? 'due' : ''}`}>{due ? t('{n} para repasar hoy', { n: due }) : t('Todo repasado ✓')}</span>
+          </div>
         </>
       }
       actions={(status) =>
-        status === 'done' ? (
+        status === 'done' || status === 'failed' ? (
           <>
             <button className="btn" onClick={() => setRun(run + 1)}>
               <RotateCcw size={16} /> {t('Repetir')}
             </button>
-            <button className="btn primary" onClick={() => setCur(pickRandom(learned, cur.line))}>
-              <Shuffle size={16} /> {t('Otra variante')}
+            <button className="btn primary" onClick={next}>
+              <Shuffle size={16} /> {due ? t('Siguiente repaso') : t('Otra variante')}
             </button>
           </>
         ) : (
-          <button className="btn ghost" onClick={() => setCur(pickRandom(learned, cur.line))}>
+          <button className="btn ghost" onClick={next}>
             {t('Saltar')} <ArrowRight size={16} />
           </button>
         )

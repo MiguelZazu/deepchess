@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Chess, type Move } from 'chess.js';
 import type { Classification } from './types';
 import { getLang, t, tr } from '../i18n';
-import { autoComment, lineMoves, moveInstruction, type CourseLine } from './openingCourses';
+import { autoComment, lineMoves, moveInstruction, type Course, type CourseLine } from './openingCourses';
+import { drawingFor, linesThrough, type Drawing } from './openingTools';
 
 export type DrillMode = 'learn' | 'practice' | 'streak';
 export type DrillStatus = 'play' | 'wait' | 'done' | 'failed';
@@ -23,8 +24,23 @@ export const localSan = (san: string) => (getLang() === 'es' ? san.replace(/[NBR
  * Plays one course line: the learner makes the moves of their side, the "coach" answers with the
  * opponent's moves and comments on every move. Reports once, at the end, whether it was perfect.
  */
-export function useCourseDrill(line: CourseLine | null, mode: DrillMode, onFinish?: (perfect: boolean) => void, runId = 0, preface?: string) {
+export function useCourseDrill(
+  lineProp: CourseLine | null,
+  mode: DrillMode,
+  onFinish?: (perfect: boolean, line: CourseLine) => void,
+  runId = 0,
+  preface?: string,
+  course?: Course,
+) {
+  // The line being played. In practice it can switch to another variation of the course when the
+  // learner chooses a different book move (the opponent's choices are the ones that are drawn).
+  const [line, setLine] = useState<CourseLine | null>(lineProp);
+  const lineRef = useRef(line);
+  lineRef.current = line;
   const moves = useMemo<Move[]>(() => (line ? lineMoves(line) : []), [line]);
+  const movesRef = useRef(moves);
+  movesRef.current = moves;
+  const [drawing, setDrawing] = useState<Drawing>();
   const [ply, setPly] = useState(0);
   const [fen, setFen] = useState(START);
   const [log, setLog] = useState<DrillMsg[]>([]);
@@ -54,24 +70,33 @@ export function useCourseDrill(line: CourseLine | null, mode: DrillMode, onFinis
     timers.current = [];
   };
 
+  /** Explanation of move i, and the arrows / squares that illustrate it. */
   const comment = (i: number) => {
-    if (!line) return '';
-    const step = line.moves[i];
-    const before = new Chess();
-    for (let k = 0; k <= i; k++) before.move(moves[k].san);
-    const auto = autoComment(moves[i], moves[i - 1], before, nameRef.current);
+    const l = lineRef.current;
+    const mv = movesRef.current;
+    if (!l) return '';
+    const step = l.moves[i];
+    const after = new Chess();
+    for (let k = 0; k <= i; k++) after.move(mv[k].san);
+    const auto = autoComment(mv[i], mv[i - 1], after, nameRef.current);
     nameRef.current = auto.name;
+    const d = step.text
+      ? drawingFor(step.text.es, after.fen(), mv[i].color, step.draw, 'es')
+      : drawingFor(auto.text, after.fen(), mv[i].color, undefined, getLang() === 'es' ? 'es' : 'en');
+    setDrawing({ arrows: d.arrows, squares: d.squares.filter((q) => q !== mv[i].to) });
     return step.text ? tr(step.text) : auto.text;
   };
 
   const finish = (perfect: boolean) => {
     if (finished.current) return;
     finished.current = true;
-    onFinishRef.current?.(perfect);
+    if (lineRef.current) onFinishRef.current?.(perfect, lineRef.current);
   };
 
   /** Moves to ply i: plays the coach's moves until it is the learner's turn or the line ends. */
   const advance = (i: number, fenNow: string) => {
+    const line = lineRef.current;
+    const moves = movesRef.current;
     if (!line) return;
     if (i >= moves.length) {
       setStatus('done');
@@ -95,7 +120,7 @@ export function useCourseDrill(line: CourseLine | null, mode: DrillMode, onFinis
     setStatus('wait');
     later(() => {
       const c = new Chess(fenNow);
-      const m = c.move(moves[i].san);
+      const m = c.move(movesRef.current[i].san);
       setFen(c.fen());
       setPly(i + 1);
       setLastMove({ from: m.from, to: m.to });
@@ -107,6 +132,10 @@ export function useCourseDrill(line: CourseLine | null, mode: DrillMode, onFinis
 
   useEffect(() => {
     clear();
+    lineRef.current = lineProp;
+    movesRef.current = lineProp ? lineMoves(lineProp) : [];
+    setLine(lineProp);
+    setDrawing(undefined);
     setPly(0);
     setFen(START);
     setErrors(0);
@@ -118,12 +147,12 @@ export function useCourseDrill(line: CourseLine | null, mode: DrillMode, onFinis
     msgId.current = 0;
     const first: DrillMsg[] = [];
     if (preface) first.push({ id: ++msgId.current, kind: 'coach', text: preface });
-    if (line?.intro) first.push({ id: ++msgId.current, kind: 'coach', text: tr(line.intro) });
+    if (lineProp?.intro && mode === 'learn') first.push({ id: ++msgId.current, kind: 'coach', text: tr(lineProp.intro) });
     setLog(first);
-    if (line) advance(0, START);
+    if (lineProp) advance(0, START);
     return clear;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [line, mode, runId]);
+  }, [lineProp, mode, runId]);
 
   const onMove = (from: string, to: string, promotion?: string): boolean => {
     if (!line || status !== 'play') return false;
@@ -135,7 +164,30 @@ export function useCourseDrill(line: CourseLine | null, mode: DrillMode, onFinis
     } catch {
       return false;
     }
-    if (played.san === expected.san) {
+    // Another book move of this opening: in practice the line follows it; when learning a chosen
+    // variation it is pointed out without counting as a mistake.
+    if (played.san !== expected.san && course) {
+      const prefix = [...moves.slice(0, ply).map((m) => m.san), played.san];
+      const others = linesThrough(course, prefix).filter((l) => l.side === line.side && !l.trap);
+      if (others.length) {
+        if (mode === 'learn') {
+          push({
+            kind: 'bad',
+            san: localSan(played.san),
+            text: t('Es teoría (variante «{other}»), pero ahora estamos aprendiendo «{name}». Juega la jugada de esta variante.', {
+              other: tr(others[0].name),
+              name: tr(line.name),
+            }),
+          });
+          return false;
+        }
+        const next = others[Math.floor(Math.random() * others.length)];
+        lineRef.current = next;
+        movesRef.current = lineMoves(next);
+        setLine(next);
+      }
+    }
+    if (played.san === movesRef.current[ply].san) {
       setFen(c.fen());
       setPly(ply + 1);
       setLastMove({ from, to });
@@ -200,6 +252,8 @@ export function useCourseDrill(line: CourseLine | null, mode: DrillMode, onFinis
     lastMove,
     badge,
     hintArrow: hint && expected ? { from: expected.from, to: expected.to } : undefined,
+    drawing: status === 'failed' ? undefined : drawing,
+    line,
     onMove,
     showHint,
     isMine: mine,

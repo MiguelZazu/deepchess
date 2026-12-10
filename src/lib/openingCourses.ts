@@ -14,6 +14,7 @@ export type Side = 'white' | 'black';
 export interface CourseStep {
   san: string;
   text?: Text;
+  draw?: string; // explicit arrows / squares for the explanation ("c4f7 f7")
 }
 export interface CourseLine {
   id: string;
@@ -63,16 +64,20 @@ const slug = (s: string) =>
 
 // Why each move is played, keyed by the moves from the start ("e4 c6 d4"). Shared by every course,
 // so a position explained once is explained in every line that goes through it.
-let NOTES: Map<string, Text> | null = null;
-function noteFor(sans: string[], i: number): Text | undefined {
+let NOTES: Map<string, { text: Text; draw?: string }> | null = null;
+function note(sans: string[], i: number) {
   if (!NOTES) {
     NOTES = new Map();
-    const add = (k: string, [es, en]: [string, string]) => NOTES!.set(k.trim().replace(/\s+/g, ' '), { es, en });
+    const add = (k: string, [es, en, draw]: readonly string[]) => NOTES!.set(k.trim().replace(/\s+/g, ' '), { text: { es, en }, draw });
     for (const [k, v] of Object.entries(THEORY_NOTES)) add(k, v);
     for (const c of ALL_COURSES) for (const [k, v] of Object.entries(c.notes ?? {})) add(k, v);
   }
   return NOTES.get(sans.slice(0, i + 1).join(' '));
 }
+const step = (sans: string[], i: number): CourseStep => {
+  const n = note(sans, i);
+  return { san: sans[i], text: n?.text, draw: n?.draw };
+};
 
 let cache: Promise<Course[]> | null = null;
 
@@ -144,7 +149,7 @@ function build(rows: [string, string, string][]): Course[] {
           name: v ? same(v) : { es: 'Línea principal', en: 'Main line' },
           side,
           extra: true,
-          moves: r.moves.map((san, i) => ({ san, text: noteFor(r.moves, i) })),
+          moves: r.moves.map((_, i) => step(r.moves, i)),
         };
       })
       .sort((a, b) => a.name.en.localeCompare(b.name.en));
@@ -153,7 +158,7 @@ function build(rows: [string, string, string][]): Course[] {
   const covered = new Set(ALL_COURSES.flatMap((c) => c.families));
   const guided: Course[] = ALL_COURSES.map((c) => {
     const lines: CourseLine[] = c.lines.map((l) => {
-      const moves = typeof l.moves === 'string' ? l.moves.split(' ').map((san) => [san] as [string, string?, string?]) : l.moves;
+      const moves = typeof l.moves === 'string' ? l.moves.split(' ').map((san) => [san] as [string, string?, string?, string?]) : l.moves;
       const sans = moves.map((m) => m[0]);
       return {
         id: l.id,
@@ -163,7 +168,7 @@ function build(rows: [string, string, string][]): Course[] {
         trap: l.trap,
         intro: l.intro,
         outro: l.outro,
-        moves: moves.map(([san, es, en], i) => ({ san, text: es ? { es, en: en ?? es } : noteFor(sans, i) })),
+        moves: moves.map(([san, es, en, draw], i) => (es ? { san, text: { es, en: en ?? es }, draw } : step(sans, i))),
       };
     });
     return {
@@ -253,6 +258,10 @@ export interface LineProgress {
   at: number; // last completion
   perfect: number; // perfect runs
   tries: number;
+  // Spaced repetition: the line comes back for review after `interval` days (1, 3, 7, 18, 45…).
+  interval?: number;
+  due?: number;
+  understood?: boolean; // passed the «¿por qué?» questions
 }
 export type Progress = Record<string, LineProgress>;
 const PKEY = 'dc:courses';
@@ -271,9 +280,33 @@ export function saveProgress(p: Progress) {
     /* ignore */
   }
 }
+const DAY = 86_400_000;
+/** When a learned line is due for review (older saves have no date: one day after the last run). */
+export const dueAt = (lp: LineProgress) => lp.due ?? lp.at + DAY;
+export const isDue = (lp: LineProgress | undefined, now = Date.now()) => !!lp?.learned && dueAt(lp) <= now;
+
 export function recordRun(p: Progress, key: string, perfect: boolean): Progress {
   const cur = p[key] ?? { learned: false, at: 0, perfect: 0, tries: 0 };
-  return { ...p, [key]: { learned: cur.learned || perfect, at: Date.now(), perfect: cur.perfect + (perfect ? 1 : 0), tries: cur.tries + 1 } };
+  const now = Date.now();
+  let interval = cur.interval ?? 0;
+  let due = cur.due;
+  if (perfect) {
+    // A review done on time grows the interval; repeating a line early keeps it.
+    if (!cur.learned || !interval) interval = 1;
+    else if (dueAt(cur) <= now) interval = Math.min(180, Math.round(interval * 2.5));
+    due = now + interval * DAY;
+  } else if (cur.learned) {
+    interval = 0; // failed: it stays due until it is played without mistakes
+    due = now;
+  }
+  return {
+    ...p,
+    [key]: { ...cur, learned: cur.learned || perfect, at: now, perfect: cur.perfect + (perfect ? 1 : 0), tries: cur.tries + 1, interval, due },
+  };
+}
+export function markUnderstood(p: Progress, key: string): Progress {
+  const cur = p[key] ?? { learned: false, at: 0, perfect: 0, tries: 0 };
+  return { ...p, [key]: { ...cur, understood: true } };
 }
 
 export function bestStreak() {

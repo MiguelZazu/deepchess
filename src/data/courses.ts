@@ -6,7 +6,7 @@ export interface Text {
   es: string;
   en: string;
 }
-export type CourseMove = [string, string?, string?];
+export type CourseMove = [string, string?, string?, string?]; // san, es, en, drawing ("c4f7 f7")
 export interface CourseLineData {
   id: string;
   name: Text;
@@ -17,6 +17,8 @@ export interface CourseLineData {
   /** Moves with optional text, or a plain SAN string ("e4 c6 d4 d5") explained by the course notes. */
   moves: CourseMove[] | string;
 }
+/** Why a move is played: [es, en, drawing?] — the drawing ("c4f7 f7") overrides the automatic one. */
+export type Note = [string, string] | [string, string, string];
 /** The theory behind an opening, shown in the «Teoría» tab of the course. */
 export interface Theory {
   summary: Text; // what the opening is about
@@ -37,7 +39,7 @@ export interface CourseData {
   ideas: Text[];
   theory?: Theory;
   /** Why each move is played, keyed by the moves from the start: { 'e4 c6': ['es', 'en'] }. Shared by every course. */
-  notes?: Record<string, [string, string]>;
+  notes?: Record<string, Note>;
   lines: CourseLineData[];
 }
 

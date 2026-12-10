@@ -1,7 +1,7 @@
 // Theory of the original hand-written courses (src/data/courses.ts) and notes for the extra lines
 // added to them. Original text by DeepChess. The newer courses carry their theory themselves
 // (src/data/coursesMore.ts).
-import { L, type Theory } from './courses.ts';
+import { L, type Note, type Theory } from './courses.ts';
 
 export const THEORY: Record<string, Theory> = {
   italian: {
@@ -288,7 +288,7 @@ export const THEORY: Record<string, Theory> = {
 };
 
 // Notes for the lines added to the original courses (their moves are a plain string).
-export const THEORY_NOTES: Record<string, [string, string]> = {
+export const THEORY_NOTES: Record<string, Note> = {
   // First moves shared by many openings
   e4: ['El peón de rey ocupa el centro, controla d5 y f5 y abre camino a la dama y al alfil de f1.', 'The king\'s pawn takes the centre, controls d5 and f5 and opens lines for the queen and the f1 bishop.'],
   d4: ['El peón de dama ocupa el centro y controla e5 y c5. Al estar defendido por la dama, es más difícil de atacar que e4.', 'The queen\'s pawn takes the centre and controls e5 and c5. Defended by the queen, it is harder to attack than e4.'],
