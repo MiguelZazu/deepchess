@@ -14,21 +14,43 @@ export interface CourseLineData {
   side?: 'white' | 'black'; // learner plays this side instead of the course side (to punish a mistake)
   intro?: Text;
   outro?: Text;
-  moves: CourseMove[];
+  /** Moves with optional text, or a plain SAN string ("e4 c6 d4 d5") explained by the course notes. */
+  moves: CourseMove[] | string;
+}
+/** The theory behind an opening, shown in the «Teoría» tab of the course. */
+export interface Theory {
+  summary: Text; // what the opening is about
+  goals: Text[]; // what each side aims for, typical plans
+  strengths: Text[];
+  weaknesses: Text[];
+  avoids?: Text[]; // what it avoids / why choose it
+  structure?: Text; // typical pawn structure and where to play
 }
 export interface CourseData {
   id: string;
   side: 'white' | 'black';
   name: Text;
   eco: string;
-  families: string[]; // [0] = database family whose variations are added to this course (its own card is hidden)
+  families: string[]; // database families covered by this course (their automatic cards are hidden)
   level: 1 | 2 | 3;
-  intro: Text;
+  intro?: Text; // defaults to the theory summary
   ideas: Text[];
+  theory?: Theory;
+  /** Why each move is played, keyed by the moves from the start: { 'e4 c6': ['es', 'en'] }. Shared by every course. */
+  notes?: Record<string, [string, string]>;
   lines: CourseLineData[];
 }
 
-const L = (es: string, en: string): Text => ({ es, en });
+export const L = (es: string, en: string): Text => ({ es, en });
+
+/** A variation: id, name, moves and a short description of what it is about. */
+export const ln = (id: string, name: Text, moves: string, intro: Text, extra: Partial<CourseLineData> = {}): CourseLineData => ({
+  id,
+  name,
+  moves,
+  intro,
+  ...extra,
+});
 
 export const COURSES: CourseData[] = [
   // ------------------------------------------------------------------ Italian Game
@@ -643,6 +665,24 @@ export const COURSES: CourseData[] = [
         ],
         outro: L('Posición equilibrada: seguiremos con ...cxd4, ...e6 y ...Ae7.', 'An equal position: we continue with ...cxd4, ...e6 and ...Be7.'),
       },
+      {
+        id: 'smith-morra',
+        name: L('Gambito Smith-Morra (2.d4 cxd4 3.c3)', 'Smith-Morra Gambit (2.d4 cxd4 3.c3)'),
+        intro: L(
+          'Contra el Smith-Morra aceptamos el peón y nos defendemos con la estructura d6-e6, que neutraliza el alfil de c4. Cuando la presión en la columna d aprieta, ...e5 cierra la columna y deja a las blancas sin compensación clara.',
+          'Against the Smith-Morra we accept the pawn and defend with the d6-e6 structure, which blunts the c4 bishop. When the pressure on the d-file builds, ...e5 closes the file and leaves White without clear compensation.',
+        ),
+        moves: 'e4 c5 d4 cxd4 c3 dxc3 Nxc3 Nc6 Nf3 d6 Bc4 e6 O-O Nf6 Qe2 Be7 Rd1 e5',
+      },
+      {
+        id: 'grand-prix',
+        name: L('Ataque Grand Prix (2.Cc3 y 3.f4)', 'Grand Prix Attack (2.Nc3 and 3.f4)'),
+        intro: L(
+          'El Grand Prix busca un ataque rápido con f4-f5. Respondemos con el fianchetto y, cuando el alfil va a b5, saltamos a d4 para cambiarlo: sin ese alfil, el ataque blanco pierde fuerza y nos quedamos con la pareja de alfiles.',
+          'The Grand Prix aims for a quick attack with f4-f5. We answer with the fianchetto and, when the bishop goes to b5, jump to d4 to trade it: without that bishop the White attack loses steam and we keep the bishop pair.',
+        ),
+        moves: 'e4 c5 Nc3 Nc6 f4 g6 Nf3 Bg7 Bb5 Nd4 O-O Nxb5 Nxb5 d6',
+      },
     ],
   },
 
@@ -738,6 +778,15 @@ export const COURSES: CourseData[] = [
           ['Nf6'],
         ],
       },
+      {
+        id: 'classical-steinitz',
+        name: L('Clásica, variante Steinitz (3...Cf6 4.e5)', 'Classical, Steinitz Variation (3...Nf6 4.e5)'),
+        intro: L(
+          'Con 3...Cf6 presionamos e4. Si las blancas avanzan e5 y lo sostienen con f4, atacamos la base de la cadena con ...c5 y ...Cc6, y el alfil de c5 completa la presión sobre d4.',
+          'With 3...Nf6 we press on e4. If White pushes e5 and supports it with f4, we attack the base of the chain with ...c5 and ...Nc6, and the c5 bishop completes the pressure on d4.',
+        ),
+        moves: 'e4 e6 d4 d5 Nc3 Nf6 e5 Nfd7 f4 c5 Nf3 Nc6 Be3 cxd4 Nxd4 Bc5 Qd2 O-O',
+      },
     ],
   },
 
@@ -824,6 +873,24 @@ export const COURSES: CourseData[] = [
           ['Qb3'],
           ['Qd7', 'Defendemos b7 y conectamos las piezas.', 'We defend b7 and connect our pieces.'],
         ],
+      },
+      {
+        id: 'two-knights',
+        name: L('Dos Caballos (2.Cc3 y 3.Cf3)', 'Two Knights (2.Nc3 and 3.Nf3)'),
+        intro: L(
+          'Contra los dos caballos el alfil sale a g4 y lo cambiamos en f3. Las blancas tienen la pareja de alfiles, pero nuestro centro c6-d5-e6 es muy sólido y el alfil de b4 se activa con comodidad.',
+          'Against the Two Knights the bishop goes to g4 and we trade it on f3. White gets the bishop pair, but our c6-d5-e6 centre is very solid and the b4 bishop becomes active comfortably.',
+        ),
+        moves: 'e4 c6 Nc3 d5 Nf3 Bg4 h3 Bxf3 Qxf3 e6 d3 Nf6 Bd2 Nbd7 g3 Bb4',
+      },
+      {
+        id: 'panov',
+        name: L('Ataque Panov (4.c4)', 'Panov Attack (4.c4)'),
+        intro: L(
+          'En el Panov las blancas aceptan un peón aislado en d4 a cambio de actividad. Nuestro plan: bloquearlo con el caballo en d5, cambiar piezas y presionarlo con ...Af6 y ...Cc6. En el final, el peón aislado será una debilidad.',
+          'In the Panov White accepts an isolated d4 pawn in return for activity. Our plan: blockade it with the knight on d5, trade pieces and press it with ...Bf6 and ...Nc6. In the endgame the isolated pawn becomes a weakness.',
+        ),
+        moves: 'e4 c6 d4 d5 exd5 cxd5 c4 Nf6 Nc3 e6 Nf3 Be7 cxd5 Nxd5 Bd3 Nc6 O-O O-O Re1 Bf6',
       },
     ],
   },
@@ -982,6 +1049,15 @@ export const COURSES: CourseData[] = [
           ['h3'],
           ['Qe8', 'Más apoyo a ...e5. Rompemos el centro en la siguiente jugada.', 'More support for ...e5. We break in the centre next move.'],
         ],
+      },
+      {
+        id: 'fianchetto',
+        name: L('Variante del fianchetto (3.Cf3 y g3)', 'Fianchetto Variation (3.Nf3 and g3)'),
+        intro: L(
+          'Contra el fianchetto no hay carrera de ataques: el centro se abre. Cambiamos en d4, presionamos e4 con la torre y el caballo, y el alfil de g7 domina la diagonal. ...a6 prepara ...Tb8 y ...b5 o ...c5.',
+          'Against the fianchetto there is no attacking race: the centre opens. We take on d4, press e4 with rook and knight, and the g7 bishop dominates the diagonal. ...a6 prepares ...Rb8 and ...b5 or ...c5.',
+        ),
+        moves: 'd4 Nf6 c4 g6 Nf3 Bg7 g3 O-O Bg2 d6 O-O Nbd7 Nc3 e5 e4 exd4 Nxd4 Re8 h3 a6',
       },
     ],
   },

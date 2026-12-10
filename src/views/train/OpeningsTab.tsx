@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
+  BookOpen,
   Check,
+  ChevronDown,
   Dices,
   Flame,
   GraduationCap,
@@ -16,7 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { Board } from '../../components/Board';
-import { FitBoard, MScreen, TopBarSlot, useIsMobile } from '../../components/mobile';
+import { FitBoard, MScreen, Sheet, TopBarSlot, useIsMobile } from '../../components/mobile';
 import { useLook } from '../../lib/look';
 import { hexA } from '../../lib/appearance';
 import { t, tr } from '../../i18n';
@@ -193,18 +195,20 @@ function CourseGrid({ courses, progress, onOpen }: { courses: Course[]; progress
       {guided.length > 0 && (
         <>
           <h3 className="section-title">
-            <GraduationCap size={18} /> {t('Cursos con explicaciones del entrenador')}
+            <GraduationCap size={18} /> {t('Aperturas con teoría y explicaciones')} <span className="muted">({guided.length})</span>
           </h3>
           <div className="course-grid">{guided.map(card)}</div>
         </>
       )}
       {rest.length > 0 && (
-        <>
-          <h3 className="section-title">
-            {t('Todas las aperturas')} <span className="muted">({rest.length})</span>
-          </h3>
+        <details className="db-courses" open={!!q || undefined}>
+          <summary className="section-title">
+            {t('Más aperturas de la base de datos')} <span className="muted">({rest.length})</span>
+            <span className="muted db-hint">{t('sin teoría: solo las jugadas y comentarios automáticos')}</span>
+            <ChevronDown size={18} />
+          </summary>
           <div className="course-grid">{rest.map(card)}</div>
-        </>
+        </details>
       )}
       {!list.length && <div className="empty-hint">{t('No hay aperturas con ese nombre.')}</div>}
     </div>
@@ -244,6 +248,8 @@ function CourseView({
   };
   const label = (l: CourseLine) => `${progress[lineKey(l)]?.learned ? '✓ ' : ''}${l.trap ? '⚠ ' : ''}${tr(l.name)}`;
   const mobile = useIsMobile();
+  const [theoryOpen, setTheoryOpen] = useState(false);
+  const theoryEl = course.theory ? <TheoryView course={course} line={line} /> : undefined;
 
   const selectEl = (
           <select value={line.id} onChange={(e) => onLine(e.target.value)} aria-label={t('Variante')}>
@@ -291,11 +297,21 @@ function CourseView({
         <span className={`piece-dot ${line.side}`} />
         <b className="m-ch-name">{tr(course.name)}</b>
         <span className="spacer" />
+        {theoryEl && (
+          <button className="icon-btn" onClick={() => setTheoryOpen(true)} aria-label={t('Teoría')} title={t('Teoría')}>
+            <BookOpen size={18} />
+          </button>
+        )}
         <span className="m-chip mono" title={t('{n} de {total} aprendidas', { n: done, total: course.lines.length })}>
           {done}/{course.lines.length}
         </span>
       </div>
       <div className="m-variant">{selectEl}</div>
+      {theoryEl && (
+        <Sheet open={theoryOpen} title={`${t('Teoría')} · ${tr(course.name)}`} onClose={() => setTheoryOpen(false)}>
+          {theoryEl}
+        </Sheet>
+      )}
     </>
   );
 
@@ -327,6 +343,7 @@ function CourseView({
         mode="learn"
         runId={run}
         onResult={(p) => onResult(line, p)}
+        theory={mobile ? undefined : theoryEl}
         preface={
           showIntro
             ? tr(course.intro) +
@@ -354,6 +371,46 @@ function CourseView({
   );
 }
 
+// ------------------------------------------------------------------ theory
+
+function TheoryView({ course, line }: { course: Course; line: CourseLine }) {
+  const th = course.theory!;
+  const list = (title: string, items: { es: string; en: string }[] | undefined, cls: string) =>
+    items && items.length > 0 ? (
+      <section className={`th-sec ${cls}`}>
+        <h4>{title}</h4>
+        <ul>
+          {items.map((x, i) => (
+            <li key={i}>{tr(x)}</li>
+          ))}
+        </ul>
+      </section>
+    ) : null;
+  return (
+    <div className="theory">
+      <p className="th-summary">{tr(th.summary)}</p>
+      <section className="th-sec th-line">
+        <h4>
+          {t('Esta variante')}: {tr(line.name)}
+        </h4>
+        {line.intro && <p>{tr(line.intro)}</p>}
+        <p className="mono muted th-moves">{numberedLocal(line.moves.map((m) => m.san))}</p>
+      </section>
+      {list(t('Objetivos y planes'), th.goals, 'th-goals')}
+      {list(t('Puntos fuertes'), th.strengths, 'th-good')}
+      {list(t('Puntos débiles'), th.weaknesses, 'th-bad')}
+      {list(t('Qué evita'), th.avoids, 'th-avoids')}
+      {th.structure && (
+        <section className="th-sec th-structure">
+          <h4>{t('Estructura y planes típicos')}</h4>
+          <p>{tr(th.structure)}</p>
+        </section>
+      )}
+      {course.ideas.length > 0 && list(t('Ideas clave'), course.ideas, 'th-ideas')}
+    </div>
+  );
+}
+
 // ------------------------------------------------------------------ board + coach panel
 
 function Drill({
@@ -364,6 +421,7 @@ function Drill({
   preface,
   actions,
   header,
+  theory,
 }: {
   line: CourseLine;
   mode: DrillMode;
@@ -372,7 +430,9 @@ function Drill({
   preface?: string;
   actions: (status: string) => ReactNode;
   header?: ReactNode;
+  theory?: ReactNode; // desktop: shown in a «Teoría» tab next to the coach
 }) {
+  const [tab, setTab] = useState<'coach' | 'theory'>('coach');
   const look = useLook();
   const d = useCourseDrill(line, mode, onResult, runId, preface);
   const logRef = useRef<HTMLDivElement>(null);
@@ -466,10 +526,26 @@ function Drill({
               </span>
             )}
           </div>
-          <div className="cc-bar thin">
-            <i style={{ width: `${pct}%` }} />
-          </div>
-          {logEl}
+          {theory && (
+            <div className="segmented ct-tabs">
+              <button className={tab === 'coach' ? 'active' : ''} onClick={() => setTab('coach')}>
+                <GraduationCap size={15} /> {t('Entrenador')}
+              </button>
+              <button className={tab === 'theory' ? 'active' : ''} onClick={() => setTab('theory')}>
+                <BookOpen size={15} /> {t('Teoría')}
+              </button>
+            </div>
+          )}
+          {theory && tab === 'theory' ? (
+            <div className="ct-theory">{theory}</div>
+          ) : (
+            <>
+              <div className="cc-bar thin">
+                <i style={{ width: `${pct}%` }} />
+              </div>
+              {logEl}
+            </>
+          )}
           <div className="puzzle-actions">{actionsEl}</div>
         </div>
       </aside>

@@ -452,6 +452,15 @@ button.chip:hover {
   text-align: center;
   margin-top: 28px;
 }
+.games-notice {
+  margin: -4px 0 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
 .empty-hint {
   color: var(--text-2);
   text-align: center;
@@ -3527,4 +3536,99 @@ details.more[open] summary svg {
   margin-top: 4px;
   color: #e0a94a;
   font-size: 12px;
+}
+
+/* ---------- Openings: theory tab and database section ---------- */
+.ct-tabs {
+  display: flex;
+}
+.ct-tabs button {
+  flex: 1;
+  justify-content: center;
+}
+.ct-theory {
+  max-height: min(calc(100vh - 300px), 640px);
+  min-height: 200px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.theory {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+.theory p {
+  margin: 0;
+}
+.th-summary {
+  color: var(--text);
+}
+.th-sec h4 {
+  margin: 0 0 4px;
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-2);
+}
+.th-sec ul {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.th-sec li::marker {
+  color: var(--text-2);
+}
+.th-good li::marker,
+.th-good h4 {
+  color: var(--good, #6cc070);
+}
+.th-bad li::marker,
+.th-bad h4 {
+  color: var(--bad);
+}
+.th-line {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.th-line h4 {
+  color: var(--accent);
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 13.5px;
+}
+.th-moves {
+  margin-top: 6px !important;
+  font-size: 12px;
+}
+.db-courses {
+  margin-top: 8px;
+}
+.db-courses > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  list-style: none;
+  flex-wrap: wrap;
+}
+.db-courses > summary::-webkit-details-marker {
+  display: none;
+}
+.db-courses > summary svg:last-child {
+  margin-left: auto;
+  transition: transform 0.15s;
+}
+.db-courses[open] > summary svg:last-child {
+  transform: rotate(180deg);
+}
+.db-hint {
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 12.5px;
+  font-weight: 500;
 }

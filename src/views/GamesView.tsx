@@ -35,43 +35,65 @@ export function GamesView({ account, onAnalyze }: Props) {
   const [result, setResult] = useState<Outcome | 'all'>('all');
   const [query, setQuery] = useState('');
   // Accuracy of the games already reviewed in DeepChess (read once per visit of the list).
-  const [analyzed] = useState(loadAnalyzed);
+  const [analyzed, setAnalyzed] = useState(loadAnalyzed);
+  // Result of the last press of the reload button ("3 partidas nuevas" / "al día").
+  const [notice, setNotice] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
 
   const loadMore = useCallback(
-    async (reset = false) => {
+    async (reset = false, fresh = false) => {
       setLoading(true);
       setError(null);
       try {
         if (account.platform === 'chesscom') {
           let list = reset ? null : archives;
           if (!list) {
-            list = await chesscomArchives(account.username);
+            list = await chesscomArchives(account.username, fresh);
             setArchives(list);
           }
           let idx = reset ? 0 : archiveIdx;
           const collected: GameSummary[] = [];
           // Load whole months until we have at least ~15 new games or run out.
           while (idx < list.length && collected.length < 15) {
-            collected.push(...(await chesscomArchiveGames(list[idx])));
+            // Only the newest month can change, so only that one needs to skip the cache.
+            collected.push(...(await chesscomArchiveGames(list[idx], fresh && idx === 0)));
             idx++;
           }
           setArchiveIdx(idx);
           setExhausted(idx >= list.length);
           setGames((prev) => (reset ? collected : [...prev, ...collected]));
+          return collected;
         } else {
           const last = reset ? undefined : games[games.length - 1];
-          const page = await lichessGames(account.username, last ? last.endTime - 1 : undefined);
+          const page = await lichessGames(account.username, last ? last.endTime - 1 : undefined, 40, fresh);
           setExhausted(page.length === 0);
           setGames((prev) => (reset ? page : [...prev, ...page.filter((g) => !prev.some((p) => p.id === g.id))]));
+          return page;
         }
       } catch (err) {
         setError((err as Error).message);
+        return null;
       } finally {
         setLoading(false);
       }
     },
     [account, archives, archiveIdx, games],
   );
+
+  const refresh = async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    setNotice(null);
+    const known = new Set(games.map((g) => g.id));
+    fetchProfile(account.platform, account.username).then(setProfile).catch(() => undefined);
+    const got = await loadMore(true, true);
+    setAnalyzed(loadAnalyzed());
+    setRefreshing(false);
+    if (!got) return;
+    const n = got.filter((g) => !known.has(g.id)).length;
+    setNotice(n === 0 ? t('Ya estás al día: no hay partidas nuevas.') : n === 1 ? t('1 partida nueva.') : t('{n} partidas nuevas.', { n }));
+    window.setTimeout(() => setNotice(null), 4000);
+  };
 
   useEffect(() => {
     setGames([]);
@@ -208,10 +230,15 @@ export function GamesView({ account, onAnalyze }: Props) {
           <Search size={16} />
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('Rival o apertura')} aria-label={t('Buscar')} />
         </label>
-        <button className="icon-btn" onClick={() => loadMore(true)} aria-label={t('Recargar')} title={t('Recargar')}>
-          <RefreshCw size={16} />
+        <button className="icon-btn" onClick={refresh} disabled={refreshing} aria-label={t('Recargar')} title={t('Recargar')}>
+          <RefreshCw size={16} className={refreshing ? 'spin' : undefined} />
         </button>
       </div>
+      {notice && (
+        <div className="games-notice" role="status">
+          {notice}
+        </div>
+      )}
 
       {error && <div className="card error-card">{error}</div>}
 

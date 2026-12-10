@@ -102,7 +102,7 @@ export function useCourseDrill(line: CourseLine | null, mode: DrillMode, onFinis
       setBadge(undefined);
       push({ kind: 'reply', san: localSan(m.san), text: comment(i) });
       advance(i + 1, c.fen());
-    }, i === 0 ? 500 : 650);
+    }, i === 0 ? 350 : 420);
   };
 
   useEffect(() => {

@@ -104,14 +104,17 @@ export async function chesscomProfile(username: string): Promise<Profile> {
   };
 }
 
-export async function chesscomArchives(username: string): Promise<string[]> {
+/** `fresh` skips the browser's HTTP cache (used by the reload button). */
+const cacheMode = (fresh?: boolean): RequestInit | undefined => (fresh ? { cache: 'no-cache' } : undefined);
+
+export async function chesscomArchives(username: string, fresh?: boolean): Promise<string[]> {
   const u = encodeURIComponent(username.toLowerCase());
-  const r = await getJson<{ archives: string[] }>(`${CHESSCOM}/player/${u}/games/archives`);
+  const r = await getJson<{ archives: string[] }>(`${CHESSCOM}/player/${u}/games/archives`, cacheMode(fresh));
   return [...r.archives].reverse(); // newest first
 }
 
-export async function chesscomArchiveGames(archiveUrl: string): Promise<GameSummary[]> {
-  const r = await getJson<{ games: CcGame[] }>(archiveUrl);
+export async function chesscomArchiveGames(archiveUrl: string, fresh?: boolean): Promise<GameSummary[]> {
+  const r = await getJson<{ games: CcGame[] }>(archiveUrl, cacheMode(fresh));
   return r.games
     .filter((g) => g.rules === 'chess' && g.pgn)
     .map(ccToSummary)
@@ -191,7 +194,7 @@ export async function lichessProfile(username: string): Promise<Profile> {
   };
 }
 
-export async function lichessGames(username: string, until?: number, max = 40): Promise<GameSummary[]> {
+export async function lichessGames(username: string, until?: number, max = 40, fresh?: boolean): Promise<GameSummary[]> {
   const params = new URLSearchParams({
     max: String(max),
     pgnInJson: 'true',
@@ -205,6 +208,7 @@ export async function lichessGames(username: string, until?: number, max = 40): 
   try {
     res = await fetch(`https://lichess.org/api/games/user/${encodeURIComponent(username)}?${params}`, {
       headers: { Accept: 'application/x-ndjson' },
+      ...(fresh ? { cache: 'no-cache' as const } : {}),
     });
   } catch {
     throw new ApiError(t('No se pudo conectar con Lichess.'));

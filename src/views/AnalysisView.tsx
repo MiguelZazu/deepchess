@@ -219,7 +219,10 @@ export function AnalysisView({ game, perspective, settings, onSettings }: Props)
     const fen = currentFen;
     const startedAt = Date.now();
     setLive({ fen, lines: [], depth: 0, running: true, startedAt });
-    let raf = 0;
+    // Engine output arrives many times per second. Show it at most every ~150 ms, and not during
+    // the first ~220 ms after a move, so the piece animation runs without the page redrawing.
+    let timer = 0;
+    let lastShown = performance.now() + 70;
     let pending: { lines: Parameters<typeof linesToView>[1]; depth: number } | null = null;
     liveEngine()
       .analyze(fen, {
@@ -229,12 +232,13 @@ export function AnalysisView({ game, perspective, settings, onSettings }: Props)
         signal: ac.signal,
         onInfo: (lines, d) => {
           pending = { lines, depth: d };
-          if (raf) return;
-          raf = requestAnimationFrame(() => {
-            raf = 0;
+          if (timer) return;
+          timer = window.setTimeout(() => {
+            timer = 0;
+            lastShown = performance.now();
             if (ac.signal.aborted || !pending) return;
             setLive({ fen, lines: linesToView(fen, pending.lines), depth: pending.depth, running: true, startedAt });
-          });
+          }, Math.max(0, lastShown + 150 - performance.now()));
         },
       })
       .then((res) => {
@@ -248,7 +252,7 @@ export function AnalysisView({ game, perspective, settings, onSettings }: Props)
       .catch(() => setLive({ fen, lines: [], depth: 0, running: false }));
     return () => {
       ac.abort();
-      cancelAnimationFrame(raf);
+      clearTimeout(timer);
     };
   }, [
     currentFen,

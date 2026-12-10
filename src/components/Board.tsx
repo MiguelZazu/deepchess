@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { Chessboard } from 'react-chessboard';
+import { memo, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { Chessboard, type ChessboardOptions } from 'react-chessboard';
 import { Chess, type Square } from 'chess.js';
 import type { Classification } from '../lib/types';
 import { useLook } from '../lib/look';
@@ -26,6 +26,11 @@ interface Props {
   /** Allow premoves for the side at the bottom (if enabled in the settings). */
   premove?: boolean;
 }
+
+// The board only needs to redraw when what it shows changes. Its parent (e.g. the analysis view)
+// re-renders many times per second while the engine thinks; without this every update redrew the
+// 64 squares and could make piece animations stutter.
+const StableChessboard = memo(Chessboard);
 
 const PREMOVE_TINT = 'rgba(214, 69, 65, 0.55)';
 /** Square marked with a right click (like Chess.com). */
@@ -103,112 +108,140 @@ export function Board({ fen, orientation, lastMove, badge, arrows = [], onMove, 
     const chess = new Chess(fen);
     const piece = chess.get(from as Square);
     const isPromo = piece?.type === 'p' && (to[1] === '8' || to[1] === '1');
-    return onMove?.(from, to, isPromo ? 'q' : undefined) ?? false;
+    return onMoveRef.current?.(from, to, isPromo ? 'q' : undefined) ?? false;
   };
 
-  const squareStyles: Record<string, CSSProperties> = {};
-  const lm = look.lastMove;
-  if (lastMove && lm.style !== 'off') {
-    const base = badge && lm.classColor ? CLASS_META[badge.classification].color : look.highlight;
-    const style: CSSProperties =
-      lm.style === 'border'
-        ? { boxShadow: `inset 0 0 0 4px ${hexA(base, Math.min(1, lm.opacity + 0.4))}` }
-        : { boxShadow: `inset 0 0 0 200px ${hexA(base, lm.opacity)}` };
-    if (lm.from) squareStyles[lastMove.from] = style;
-    squareStyles[lastMove.to] = style;
-  }
-  for (const [sq, color] of Object.entries(highlights ?? {})) squareStyles[sq] = { boxShadow: `inset 0 0 0 200px ${color}` };
-  if (queued) {
-    squareStyles[queued.from] = { boxShadow: `inset 0 0 0 200px ${PREMOVE_TINT}` };
-    squareStyles[queued.to] = { boxShadow: `inset 0 0 0 200px ${PREMOVE_TINT}` };
-  }
-  for (const sq of marks) squareStyles[sq] = { ...squareStyles[sq], boxShadow: `inset 0 0 0 200px ${MARK_TINT}` };
-  if (selected) squareStyles[selected] = { boxShadow: `inset 0 0 0 200px ${premoving ? PREMOVE_TINT : hexA(look.highlight, 0.55)}` };
-  for (const t of targets) {
-    squareStyles[t] = {
-      ...squareStyles[t],
-      backgroundImage: 'radial-gradient(circle, rgba(10,20,40,0.32) 22%, transparent 24%)',
+  type Handlers = Required<Pick<ChessboardOptions, 'canDragPiece' | 'onPieceDrop' | 'onSquareRightClick' | 'onSquareMouseDown' | 'onSquareClick'>>;
+  const handlers: Handlers = {
+    canDragPiece: ({ piece }) => (premoving ? piece.pieceType[0] === me : true),
+    onPieceDrop: ({ sourceSquare, targetSquare }) => {
+      setSelected(null);
+      if (!targetSquare || sourceSquare === targetSquare) return false;
+      if (premoving) {
+        setQueued({ from: sourceSquare, to: targetSquare });
+        return false;
+      }
+      return tryMove(sourceSquare, targetSquare);
+    },
+    onSquareRightClick: ({ square }) => {
+      // A right click first cancels a queued premove; otherwise it marks / unmarks the square.
+      if (queued || (premoving && selected)) {
+        setQueued(null);
+        setSelected(null);
+        return;
+      }
+      setMarks((m) => (m.includes(square) ? m.filter((x) => x !== square) : [...m, square]));
+    },
+    onSquareMouseDown: (_, e) => {
+      if (e.button === 0 && marks.length) setMarks([]);
+    },
+    onSquareClick: ({ square, piece }) => {
+      if (premoving) {
+        if (selected && square !== selected && !(piece && piece.pieceType[0] === me)) {
+          setQueued({ from: selected, to: square });
+          setSelected(null);
+        } else if (piece && piece.pieceType[0] === me) {
+          setSelected(square === selected ? null : square);
+        } else {
+          setQueued(null);
+          setSelected(null);
+        }
+        return;
+      }
+      if (!onMove) return;
+      if (selected && targets.includes(square)) {
+        tryMove(selected, square);
+        setSelected(null);
+        return;
+      }
+      const turn = fen.split(' ')[1];
+      if (piece && piece.pieceType[0] === turn) setSelected(square === selected ? null : square);
+      else setSelected(null);
+    },
+  };
+  const handlersRef = useRef(handlers);
+  handlersRef.current = handlers;
+  // Stable wrappers so the memoised options below don't change when only the callbacks do.
+  const h = useMemo<Handlers>(
+    () => ({
+      canDragPiece: (a) => handlersRef.current.canDragPiece(a),
+      onPieceDrop: (a) => handlersRef.current.onPieceDrop(a),
+      onSquareRightClick: (a) => handlersRef.current.onSquareRightClick(a),
+      onSquareMouseDown: (a, e) => handlersRef.current.onSquareMouseDown(a, e),
+      onSquareClick: (a) => handlersRef.current.onSquareClick(a),
+    }),
+    [],
+  );
+
+  const arrowsKey = arrows.map((a) => a.from + a.to + a.color).join('|');
+  const highlightsKey = JSON.stringify(highlights ?? {});
+  const canMove = !!onMove;
+  const options = useMemo<ChessboardOptions>(() => {
+    const squareStyles: Record<string, CSSProperties> = {};
+    const lm = look.lastMove;
+    if (lastMove && lm.style !== 'off') {
+      const base = badge && lm.classColor ? CLASS_META[badge.classification].color : look.highlight;
+      const style: CSSProperties =
+        lm.style === 'border'
+          ? { boxShadow: `inset 0 0 0 4px ${hexA(base, Math.min(1, lm.opacity + 0.4))}` }
+          : { boxShadow: `inset 0 0 0 200px ${hexA(base, lm.opacity)}` };
+      if (lm.from) squareStyles[lastMove.from] = style;
+      squareStyles[lastMove.to] = style;
+    }
+    for (const [sq, color] of Object.entries(highlights ?? {})) squareStyles[sq] = { boxShadow: `inset 0 0 0 200px ${color}` };
+    if (queued) {
+      squareStyles[queued.from] = { boxShadow: `inset 0 0 0 200px ${PREMOVE_TINT}` };
+      squareStyles[queued.to] = { boxShadow: `inset 0 0 0 200px ${PREMOVE_TINT}` };
+    }
+    for (const sq of marks) squareStyles[sq] = { ...squareStyles[sq], boxShadow: `inset 0 0 0 200px ${MARK_TINT}` };
+    if (selected) squareStyles[selected] = { boxShadow: `inset 0 0 0 200px ${premoving ? PREMOVE_TINT : hexA(look.highlight, 0.55)}` };
+    for (const t of targets) {
+      squareStyles[t] = {
+        ...squareStyles[t],
+        backgroundImage: 'radial-gradient(circle, rgba(10,20,40,0.32) 22%, transparent 24%)',
+      };
+    }
+
+    return {
+      id,
+      position: fen,
+      boardOrientation: orientation,
+      animationDurationInMs: 130,
+      pieces,
+      showNotation: look.coords,
+      lightSquareStyle: look.light,
+      darkSquareStyle: look.dark,
+      lightSquareNotationStyle: { color: look.lightNotation, fontWeight: 700 },
+      darkSquareNotationStyle: { color: look.darkNotation, fontWeight: 700 },
+      boardStyle: { borderRadius: 6, overflow: 'hidden', boxShadow: '0 10px 30px rgba(0,0,0,0.35)', ...look.board },
+      squareStyles,
+      arrows: arrows.map((a) => ({ startSquare: a.from, endSquare: a.to, color: a.color })),
+      allowDrawingArrows: true,
+      clearArrowsOnPositionChange: true,
+      allowDragging: canMove || premoving,
+      canDragPiece: h.canDragPiece,
+      onPieceDrop: h.onPieceDrop,
+      onSquareRightClick: h.onSquareRightClick,
+      onSquareMouseDown: h.onSquareMouseDown,
+      onSquareClick: h.onSquareClick,
+      squareRenderer: ({ square, children }) => (
+        // react-chessboard skips `squareStyles` when a custom renderer is used, so apply them here.
+        <div style={{ position: 'relative', width: '100%', height: '100%', ...squareStyles[square] }}>
+          {children}
+          {badge && badge.square === square && (
+            <div className="square-badge">
+              <ClassIcon c={badge.classification} size={26} />
+            </div>
+          )}
+        </div>
+      ),
     };
-  }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fen, orientation, lastMove?.from, lastMove?.to, badge?.square, badge?.classification, arrowsKey, highlightsKey, queued, marks, selected, targets, premoving, look, pieces, id, canMove, me, h]);
 
   return (
     <div className="board-wrap">
-      <Chessboard
-        options={{
-          id,
-          position: fen,
-          boardOrientation: orientation,
-          animationDurationInMs: 160,
-          pieces,
-          showNotation: look.coords,
-          lightSquareStyle: look.light,
-          darkSquareStyle: look.dark,
-          lightSquareNotationStyle: { color: look.lightNotation, fontWeight: 700 },
-          darkSquareNotationStyle: { color: look.darkNotation, fontWeight: 700 },
-          boardStyle: { borderRadius: 6, overflow: 'hidden', boxShadow: '0 10px 30px rgba(0,0,0,0.35)', ...look.board },
-          squareStyles,
-          arrows: arrows.map((a) => ({ startSquare: a.from, endSquare: a.to, color: a.color })),
-          allowDrawingArrows: true,
-          clearArrowsOnPositionChange: true,
-          allowDragging: !!onMove || premoving,
-          canDragPiece: ({ piece }) => (premoving ? piece.pieceType[0] === me : true),
-          onPieceDrop: ({ sourceSquare, targetSquare }) => {
-            setSelected(null);
-            if (!targetSquare || sourceSquare === targetSquare) return false;
-            if (premoving) {
-              setQueued({ from: sourceSquare, to: targetSquare });
-              return false;
-            }
-            return tryMove(sourceSquare, targetSquare);
-          },
-          onSquareRightClick: ({ square }) => {
-            // A right click first cancels a queued premove; otherwise it marks / unmarks the square.
-            if (queued || (premoving && selected)) {
-              setQueued(null);
-              setSelected(null);
-              return;
-            }
-            setMarks((m) => (m.includes(square) ? m.filter((x) => x !== square) : [...m, square]));
-          },
-          onSquareMouseDown: (_, e) => {
-            if (e.button === 0 && marks.length) setMarks([]);
-          },
-          onSquareClick: ({ square, piece }) => {
-            if (premoving) {
-              if (selected && square !== selected && !(piece && piece.pieceType[0] === me)) {
-                setQueued({ from: selected, to: square });
-                setSelected(null);
-              } else if (piece && piece.pieceType[0] === me) {
-                setSelected(square === selected ? null : square);
-              } else {
-                setQueued(null);
-                setSelected(null);
-              }
-              return;
-            }
-            if (!onMove) return;
-            if (selected && targets.includes(square)) {
-              tryMove(selected, square);
-              setSelected(null);
-              return;
-            }
-            const turn = fen.split(' ')[1];
-            if (piece && piece.pieceType[0] === turn) setSelected(square === selected ? null : square);
-            else setSelected(null);
-          },
-          squareRenderer: ({ square, children }) => (
-            // react-chessboard skips `squareStyles` when a custom renderer is used, so apply them here.
-            <div style={{ position: 'relative', width: '100%', height: '100%', ...squareStyles[square] }}>
-              {children}
-              {badge && badge.square === square && (
-                <div className="square-badge">
-                  <ClassIcon c={badge.classification} size={26} />
-                </div>
-              )}
-            </div>
-          ),
-        }}
-      />
+      <StableChessboard options={options} />
     </div>
   );
 }
