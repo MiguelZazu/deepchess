@@ -92,6 +92,20 @@ jobs:
           else
             echo "Foley sound secrets not set; building without them"
           fi
+      # Google sign-in of the desktop app (Drive sync): "Desktop app" OAuth client. Google does
+      # not treat its secret as confidential for installed apps, but it stays out of the repo.
+      - name: Google OAuth client (desktop)
+        shell: bash
+        env:
+          GOOGLE_DESKTOP_CLIENT_ID: ${{ secrets.GOOGLE_DESKTOP_CLIENT_ID }}
+          GOOGLE_DESKTOP_CLIENT_SECRET: ${{ secrets.GOOGLE_DESKTOP_CLIENT_SECRET }}
+        run: |
+          if [ -n "$GOOGLE_DESKTOP_CLIENT_ID" ] && [ -n "$GOOGLE_DESKTOP_CLIENT_SECRET" ]; then
+            node -e "require('fs').writeFileSync('electron/google-desktop.json', JSON.stringify({clientId: process.env.GOOGLE_DESKTOP_CLIENT_ID, clientSecret: process.env.GOOGLE_DESKTOP_CLIENT_SECRET}))"
+            echo "Desktop OAuth client added"
+          else
+            echo "Desktop OAuth secrets not set; the desktop app will build without Drive sync"
+          fi
       - run: npm run desktop:win
       - uses: actions/upload-artifact@v4
         with:

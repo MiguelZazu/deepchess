@@ -1,7 +1,8 @@
 // DeepChess desktop shell (Windows / macOS / Linux).
 // Serves the built web app from dist/ through a privileged "app://" scheme so that
 // Web Workers, WASM (Stockfish) and IndexedDB behave exactly like on the web.
-const { app, BrowserWindow, protocol, shell, Menu, session } = require('electron');
+const { app, BrowserWindow, ipcMain, protocol, shell, Menu, session } = require('electron');
+const googleAuth = require('./google-auth.cjs');
 const path = require('node:path');
 const fs = require('node:fs/promises');
 
@@ -45,7 +46,14 @@ function createWindow() {
     icon: path.join(__dirname, '..', 'build', 'icon.png'),
     autoHideMenuBar: true,
     show: false,
-    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, webviewTag: false, spellcheck: false },
+    webPreferences: {
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      webviewTag: false,
+      spellcheck: false,
+      preload: path.join(__dirname, 'preload.cjs'),
+    },
   });
   win.once('ready-to-show', () => win.show());
 
@@ -99,6 +107,20 @@ app.whenReady().then(() => {
   });
 
   const win = createWindow();
+
+  // Google sign-in for the Drive sync (see google-auth.cjs). Only the app's own pages may ask.
+  const fromApp = (e) => (e.senderFrame?.url ?? '').startsWith('app://');
+  const focus = () => {
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+  };
+  ipcMain.handle('google-available', (e) => fromApp(e) && googleAuth.available());
+  ipcMain.handle('google-authorize', (e, interactive) => {
+    if (!fromApp(e)) throw new Error('forbidden');
+    return googleAuth.authorize(!!interactive, focus);
+  });
+  ipcMain.handle('google-sign-out', (e) => (fromApp(e) ? googleAuth.signOut() : undefined));
   app.on('second-instance', () => {
     if (win.isMinimized()) win.restore();
     win.focus();

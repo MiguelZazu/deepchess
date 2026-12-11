@@ -766,7 +766,7 @@ export const EN: Record<string, string> = {
   'Sincronizar con Google Drive': 'Sync with Google Drive',
   'Guarda todo lo de la app (progreso de cursos, problemas, cálculo y contrarreloj, repertorio, cuentas, análisis guardados, ajustes, imágenes y sonidos subidos) en una carpeta oculta de tu propio Google Drive, para tenerlo en todos tus dispositivos. Es gratis y no pasa por ningún servidor de DeepChess: la app solo puede ver sus propios archivos, no el resto de tu Drive. Solo el número de hilos del motor es propio de cada dispositivo.': 'Saves everything in the app (course, puzzle, calculation and rush progress, repertoire, accounts, saved reviews, settings, uploaded images and sounds) in a hidden folder of your own Google Drive, so you have it on all your devices. It is free and goes through no DeepChess server: the app can only see its own files, not the rest of your Drive. Only the number of engine threads belongs to each device.',
   '{n} archivos': '{n} files',
-  'Disponible en la versión web (también en el navegador del móvil). Google no permite iniciar sesión dentro de esta app.': 'Available in the web version (also in your phone\'s browser). Google does not allow signing in inside this app.',
+  'Esta versión no incluye la sincronización. Usa la versión web o la última versión de la app.': 'This version does not include sync. Use the web version or the latest version of the app.',
   'Sincronizando…': 'Syncing…',
   'Última sincronización: {when}': 'Last sync: {when}',
   'Conectado. Aún no se ha sincronizado.': 'Connected. Not synced yet.',

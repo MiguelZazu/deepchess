@@ -13,7 +13,7 @@
 // - the IndexedDB stores (uploaded images, uploaded sounds, saved game reviews), one Drive file per
 //   item, listed in deepchess-sync.json with the time of its last change (or its deletion).
 // Only the engine threads stay per device (they depend on its processor), plus a few caches.
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import { createStore, del, get, keys, set, type UseStore } from 'idb-keyval';
 
 /** OAuth client of the app (not a secret: it only works from the addresses registered for it). */
@@ -88,8 +88,31 @@ function saveState(s: SyncState) {
 }
 const patch = (p: Partial<SyncState>) => saveState({ ...loadState(), ...p });
 
-/** Sign-in with Google is blocked inside app shells (Android WebView, Electron): web only. */
-export const syncAvailable = () => !!GOOGLE_CLIENT_ID && !Capacitor.isNativePlatform() && location.protocol.startsWith('http');
+// Google does not allow its sign-in page inside an app's embedded browser, so each version signs
+// in its own way: the web redirects to Google; Android uses the system account picker (native
+// plugin GoogleDrivePlugin.java); the desktop app opens the default browser (electron/google-auth.cjs).
+interface DesktopBridge {
+  googleAvailable(): Promise<boolean>;
+  googleAuthorize(interactive: boolean): Promise<{ accessToken: string; expiresIn: number } | null>;
+  googleSignOut(): Promise<void>;
+}
+const desktop = () => (window as unknown as { deepchessDesktop?: DesktopBridge }).deepchessDesktop;
+const AndroidDrive = registerPlugin<{ authorize(o: { interactive: boolean }): Promise<{ accessToken: string }> }>('GoogleDrive');
+type Kind = 'web' | 'android' | 'desktop' | 'none';
+function kind(): Kind {
+  if (Capacitor.getPlatform() === 'android') return 'android';
+  if (desktop()) return 'desktop';
+  if (Capacitor.getPlatform() === 'web' && location.protocol.startsWith('http') && GOOGLE_CLIENT_ID) return 'web';
+  return 'none';
+}
+let desktopOk: boolean | null = null;
+/** Whether this version can sync (the desktop build needs its OAuth client, added in CI). */
+export async function checkAvailable(): Promise<boolean> {
+  const k = kind();
+  if (k === 'desktop') desktopOk ??= await desktop()!.googleAvailable().catch(() => false);
+  return k !== 'none' && (k !== 'desktop' || !!desktopOk);
+}
+export const syncAvailable = () => kind() !== 'none' && (kind() !== 'desktop' || desktopOk !== false);
 const redirectUri = () => `${location.origin}${import.meta.env.BASE_URL}`;
 const validToken = () => {
   const s = loadState();
@@ -115,11 +138,37 @@ function authorize(silent: boolean) {
   if (silent) q.set('prompt', 'none');
   location.assign(`https://accounts.google.com/o/oauth2/v2/auth?${q}`);
 }
-/** Opens Google's sign-in (leaves the page and comes back). */
-export const connect = () => authorize(false);
+/** Gets a token from Android or the desktop shell. Without `interactive` nothing is shown. */
+async function nativeToken(interactive: boolean): Promise<string | null> {
+  try {
+    let token: string | undefined;
+    let secs = 3000;
+    if (kind() === 'android') token = (await AndroidDrive.authorize({ interactive })).accessToken;
+    else if (kind() === 'desktop') {
+      const r = await desktop()!.googleAuthorize(interactive);
+      token = r?.accessToken;
+      secs = r?.expiresIn ?? secs;
+    }
+    if (!token) return null;
+    // The token lasts about an hour; a new one is asked for a bit earlier.
+    patch({ connected: true, token, exp: Date.now() + Math.min(secs, 3300) * 1000, error: undefined });
+    return token;
+  } catch (e) {
+    const code = (e as { code?: string }).code;
+    if (interactive) patch({ error: code === 'cancelled' ? 'denied' : String((e as Error).message ?? e) });
+    return null;
+  }
+}
+
+/** Web: opens Google's sign-in (leaves the page and comes back). Apps: their own sign-in. */
+export async function connect() {
+  if (kind() === 'web') return authorize(false);
+  if (await nativeToken(true)) await syncNow();
+}
 export function disconnect() {
   const tok = loadState().token;
-  if (tok) void fetch(`https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(tok)}`, { method: 'POST' }).catch(() => undefined);
+  if (kind() === 'desktop') void desktop()!.googleSignOut().catch(() => undefined);
+  else if (tok) void fetch(`https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(tok)}`, { method: 'POST' }).catch(() => undefined);
   saveState({ connected: false });
 }
 
@@ -156,7 +205,7 @@ export function consumeRedirect(): boolean {
  */
 export function renewOnStart(): boolean {
   const s = loadState();
-  if (!syncAvailable() || !s.connected || validToken()) return false;
+  if (kind() !== 'web' || !s.connected || validToken()) return false;
   try {
     if (sessionStorage.getItem(SILENT_TRIED)) return false;
     sessionStorage.setItem(SILENT_TRIED, '1');
@@ -187,7 +236,7 @@ const writeJSON = (key: string, v: unknown) => {
   }
 };
 function scheduleSync() {
-  if (!validToken()) return;
+  if (!loadState().connected || (kind() === 'web' && !validToken())) return;
   clearTimeout(timer);
   timer = window.setTimeout(() => {
     timer = undefined;
@@ -488,9 +537,9 @@ export function syncNow(): Promise<SyncResult> {
 }
 async function doSync(): Promise<SyncResult> {
   if (!syncAvailable() || !loadState().connected) return 'off';
-  const token = validToken();
+  const token = validToken() ?? (kind() === 'web' ? null : await nativeToken(false));
   if (!token) {
-    patch({ error: 'reconnect' });
+    patch({ token: undefined, error: 'reconnect' });
     return 'auth';
   }
   try {

@@ -13,6 +13,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        registerPlugin(GoogleDrivePlugin.class);
         super.onCreate(savedInstanceState);
         // Serve the bundled app "cross-origin isolated" (COOP + COEP) so the multi-threaded
         // Stockfish build can use SharedArrayBuffer and all CPU cores. Only the responses of the

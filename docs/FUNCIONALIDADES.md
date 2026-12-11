@@ -168,7 +168,7 @@ DeepChess es una app para analizar tus partidas y entrenar (problemas, cálculo 
 - Sin servidor propio y gratis. La app solo ve sus propios archivos.
 - Si usas dos dispositivos a la vez, el progreso de los dos se suma. En lo demás gana el cambio más reciente.
 - Se sincroniza al abrir la app, unos segundos después de cada cambio y al cerrar. También hay un botón «Sincronizar ahora».
-- Solo funciona en la versión web, también en el navegador del móvil. Google no permite iniciar sesión dentro del APK ni del .exe.
+- Funciona en las tres versiones. En la web se inicia sesión en la página de Google, en Android con el selector de cuentas del sistema, y en Windows se abre tu navegador para iniciar sesión y vuelves a la app ya conectado.
 - Política de privacidad: https://miguelzazu.github.io/deepchess/privacy.html
 
 ## Privacidad

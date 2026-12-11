@@ -22,3 +22,4 @@ android/keystore.properties
 
 # Third-party sounds that can't be redistributed in a public repo (CI gets them from secrets)
 public/sounds/foley/
+electron/google-desktop.json
