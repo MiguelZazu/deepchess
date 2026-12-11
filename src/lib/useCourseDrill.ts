@@ -84,7 +84,8 @@ export function useCourseDrill(
       ? drawingFor(step.text.es, after.fen(), mv[i].color, step.draw, 'es')
       : drawingFor(auto.text, after.fen(), mv[i].color, undefined, getLang() === 'es' ? 'es' : 'en');
     setDrawing({ arrows: d.arrows, squares: d.squares.filter((q) => q !== mv[i].to) });
-    return step.text ? tr(step.text) : auto.text;
+    const text = step.text ? tr(step.text) : auto.text;
+    return step.lead ? `${tr(step.lead)} ${text}` : text;
   };
 
   const finish = (perfect: boolean) => {

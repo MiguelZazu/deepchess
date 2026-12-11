@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { GraduationCap, Home, Menu, Microscope, Puzzle, Settings as SettingsIcon, Users, Zap } from 'lucide-react';
+import { Brain, GraduationCap, Home, Menu, Microscope, Puzzle, Settings as SettingsIcon, Users, Zap } from 'lucide-react';
 import { useIsMobile } from './components/mobile';
 import { HomeView } from './views/HomeView';
 import { GamesView } from './views/GamesView';
@@ -29,7 +29,7 @@ function parseHash(): Route {
     return { name: 'games', platform: parts[1], username: parts[2] };
   if (parts[0] === 'analysis') return { name: 'analysis' };
   if (parts[0] === 'openings' || (parts[0] === 'train' && parts[1] === 'openings')) return { name: 'openings' };
-  if (parts[0] === 'train') return { name: 'train', tab: parts[1] === 'rush' ? 'rush' : 'puzzles' };
+  if (parts[0] === 'train') return { name: 'train', tab: parts[1] === 'rush' ? 'rush' : parts[1] === 'calc' ? 'calc' : 'puzzles' };
   if (parts[0] === 'settings') return { name: 'settings' };
   return { name: 'home' };
 }
@@ -150,6 +150,14 @@ export default function App() {
       icon: Zap,
       onClick: () => navigate({ name: 'train', tab: 'rush' }),
       active: route.name === 'train' && route.tab === 'rush',
+    },
+    {
+      id: 'calc',
+      mobileOnly: true,
+      get label() { return t('Cálculo'); },
+      icon: Brain,
+      onClick: () => navigate({ name: 'train', tab: 'calc' }),
+      active: route.name === 'train' && route.tab === 'calc',
     },
     { id: 'openings', get label() { return t('Aperturas'); }, icon: GraduationCap, onClick: () => navigate({ name: 'openings' }), active: route.name === 'openings' },
     { id: 'settings', get label() { return t('Ajustes'); }, icon: SettingsIcon, onClick: () => navigate({ name: 'settings' }), active: route.name === 'settings' },

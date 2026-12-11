@@ -68,7 +68,7 @@ export function TreeView({
             <span className="tv-leaf">
               {node.lines.map((l) => (
                 <button key={l.id} className="tv-name" onClick={() => onPick(l)}>
-                  {l.trap ? '⚠ ' : ''}
+                  {l.trap ? '⚠ ' : l.sideline ? '↪ ' : ''}
                   {tr(l.name)} {status(l)}
                 </button>
               ))}

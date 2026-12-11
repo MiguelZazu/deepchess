@@ -25,6 +25,8 @@ interface Props {
   highlights?: Record<string, string>;
   /** Allow premoves for the side at the bottom (if enabled in the settings). */
   premove?: boolean;
+  /** Free input: every click on a square is reported and the board itself never moves a piece. */
+  onSquare?: (square: string) => void;
 }
 
 // The board only needs to redraw when what it shows changes. Its parent (e.g. the analysis view)
@@ -36,7 +38,7 @@ const PREMOVE_TINT = 'rgba(214, 69, 65, 0.55)';
 /** Square marked with a right click (like Chess.com). */
 const MARK_TINT = 'rgba(235, 97, 80, 0.8)';
 
-export function Board({ fen, orientation, lastMove, badge, arrows = [], onMove, id = 'deepchess-board', highlights, premove }: Props) {
+export function Board({ fen, orientation, lastMove, badge, arrows = [], onMove, id = 'deepchess-board', highlights, premove, onSquare }: Props) {
   const [selected, setSelected] = useState<string | null>(null);
   const look = useLook();
   const me = orientation === 'white' ? 'w' : 'b';
@@ -47,6 +49,8 @@ export function Board({ fen, orientation, lastMove, badge, arrows = [], onMove, 
   const [queued, setQueued] = useState<{ from: string; to: string } | null>(null);
   const onMoveRef = useRef(onMove);
   onMoveRef.current = onMove;
+  const onSquareRef = useRef(onSquare);
+  onSquareRef.current = onSquare;
   // Right-click marks: toggled with a right click, cleared by a left click or a new position,
   // the same way as the arrows drawn with the right button.
   const [marks, setMarks] = useState<string[]>([]);
@@ -136,6 +140,10 @@ export function Board({ fen, orientation, lastMove, badge, arrows = [], onMove, 
       if (e.button === 0 && marks.length) setMarks([]);
     },
     onSquareClick: ({ square, piece }) => {
+      if (onSquareRef.current) {
+        onSquareRef.current(square);
+        return;
+      }
       if (premoving) {
         if (selected && square !== selected && !(piece && piece.pieceType[0] === me)) {
           setQueued({ from: selected, to: square });

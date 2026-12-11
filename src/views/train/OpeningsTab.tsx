@@ -15,6 +15,8 @@ import {
   UserRound,
   Lightbulb,
   Loader2,
+  Map as MapIcon,
+  Shield,
   Play,
   RotateCcw,
   Search,
@@ -46,8 +48,10 @@ import {
 import { localSan, useCourseDrill, type DrillMode } from '../../lib/useCourseDrill';
 import { dueItems, pickNext, questionsFor } from '../../lib/openingTools';
 import { MyOpenings, OpeningPuzzles, PlayFromHere, QuizPanel, TreeView } from './OpeningExtras';
+import { lineWeight, loadRepertoire, OpeningMapView, RepertoireView, useOpeningMap } from './OpeningMap';
+import type { Side } from '../../lib/openingCourses';
 
-type Mode = 'courses' | 'mine' | 'practice' | 'streak';
+type Mode = 'courses' | 'map' | 'rep' | 'mine' | 'practice' | 'streak';
 const IDEA_ARROW = 'rgba(66, 135, 245, 0.78)';
 const IDEA_SQUARE = 'rgba(66, 135, 245, 0.32)';
 
@@ -56,6 +60,7 @@ export function OpeningsTab() {
   const [progress, setProgress] = useState<Progress>(loadProgress);
   const [mode, setMode] = useState<Mode>(() => (localStorage.getItem('dc:open-mode') as Mode) || 'courses');
   const [open, setOpen] = useState<{ course: string; line: string } | null>(null);
+  const [repPractice, setRepPractice] = useState<Side | null>(null);
   const mobile = useIsMobile();
 
   useEffect(() => {
@@ -83,6 +88,7 @@ export function OpeningsTab() {
   const switchMode = (m: Mode) => {
     setMode(m);
     setOpen(null);
+    setRepPractice(null);
     try {
       localStorage.setItem('dc:open-mode', m);
     } catch {
@@ -99,6 +105,14 @@ export function OpeningsTab() {
   }
 
   const course = open && courses.find((c) => c.id === open.course);
+  const openCourse = (c: Course, lineId?: string) => {
+    switchMode('courses');
+    const first = c.lines.find((l) => !l.sideline && !progress[lineKey(l)]?.learned) ?? c.lines[0];
+    setOpen({ course: c.id, line: lineId ?? first.id });
+  };
+  // Courses with a line started, per side: the first suggestion for the repertoire.
+  const started = (side: Side) =>
+    courses.filter((c) => c.guided && c.side === side && c.lines.some((l) => progress[lineKey(l)])).map((c) => c.id);
 
   return (
     <div className={`openings2 ${mobile ? 'm-pad' : ''}`}>
@@ -106,6 +120,8 @@ export function OpeningsTab() {
         <TopBarSlot>
           <select value={mode} onChange={(e) => switchMode(e.target.value as Mode)} aria-label={t('Modo')}>
             <option value="courses">{t('Aperturas')}</option>
+            <option value="map">{t('Mapa')}</option>
+            <option value="rep">{t('Repertorio')}</option>
             <option value="mine">{t('Tus aperturas')}</option>
             <option value="practice">{due ? t('Práctica ({n} para hoy)', { n: due }) : t('Práctica')}</option>
             <option value="streak">{t('Aleatorio (racha)')}</option>
@@ -116,6 +132,12 @@ export function OpeningsTab() {
         <div className="segmented open-modes">
           <button className={mode === 'courses' ? 'active' : ''} onClick={() => switchMode('courses')}>
             <GraduationCap size={16} /> {t('Aperturas')}
+          </button>
+          <button className={mode === 'map' ? 'active' : ''} onClick={() => switchMode('map')}>
+            <MapIcon size={16} /> {t('Mapa')}
+          </button>
+          <button className={mode === 'rep' ? 'active' : ''} onClick={() => switchMode('rep')}>
+            <Shield size={16} /> {t('Repertorio')}
           </button>
           <button className={mode === 'mine' ? 'active' : ''} onClick={() => switchMode('mine')}>
             <UserRound size={16} /> {t('Tus aperturas')}
@@ -153,6 +175,18 @@ export function OpeningsTab() {
               const first = c.lines.find((l) => !progress[lineKey(l)]?.learned) ?? c.lines[0];
               setOpen({ course: c.id, line: first.id });
             }}
+          />
+        ))}
+      {mode === 'map' && <OpeningMapView courses={courses} onOpen={(c) => openCourse(c)} />}
+      {mode === 'rep' &&
+        (repPractice ? (
+          <RepPractice courses={courses} side={repPractice} progress={progress} onResult={record} onBack={() => setRepPractice(null)} />
+        ) : (
+          <RepertoireView
+            courses={courses}
+            progressCourses={{ white: started('white'), black: started('black') }}
+            onOpen={openCourse}
+            onPractice={setRepPractice}
           />
         ))}
       {mode === 'mine' && (
@@ -194,7 +228,8 @@ function CourseGrid({
   const guided = list.filter((c) => c.guided);
   const rest = list.filter((c) => !c.guided);
   const card = (c: Course) => {
-    const done = c.lines.filter((l) => progress[lineKey(l)]?.learned).length;
+    const main = c.lines.filter((l) => !l.sideline);
+    const done = main.filter((l) => progress[lineKey(l)]?.learned).length;
     const toReview = c.lines.filter((l) => isDue(progress[lineKey(l)])).length;
     return (
       <button key={c.id} className={`course-card ${c.guided ? 'guided' : ''}`} onClick={() => onOpen(c)}>
@@ -214,10 +249,10 @@ function CourseGrid({
         <div className="cc-moves mono">{numberedLocal(c.first.split(' '))}</div>
         <div className="cc-foot">
           <div className="cc-bar">
-            <i style={{ width: `${(done / c.lines.length) * 100}%` }} />
+            <i style={{ width: `${(done / main.length) * 100}%` }} />
           </div>
           <span className="muted">
-            {done}/{c.lines.length}
+            {done}/{main.length}
           </span>
         </div>
       </button>
@@ -307,10 +342,12 @@ function CourseView({
   useEffect(() => setPhase((p) => (p === 'puzzles' ? p : 'learn')), [lineId]);
   const lp = progress[lineKey(line)];
   // The course introduction opens the first variation (and any variation until you start learning).
-  const showIntro = line === course.lines[0] || !course.lines.some((l) => progress[lineKey(l)]);
-  const done = course.lines.filter((l) => progress[lineKey(l)]?.learned).length;
-  const own = course.lines.filter((l) => !l.extra);
-  const extra = course.lines.filter((l) => l.extra);
+  const showIntro = !line.sideline && (line === course.lines[0] || !course.lines.some((l) => progress[lineKey(l)]));
+  const main = course.lines.filter((l) => !l.sideline);
+  const done = main.filter((l) => progress[lineKey(l)]?.learned).length;
+  const own = main.filter((l) => !l.extra);
+  const extra = main.filter((l) => l.extra);
+  const side = course.lines.filter((l) => l.sideline);
   const nextLine = () => {
     const i = course.lines.indexOf(line);
     const after = [...course.lines.slice(i + 1), ...course.lines.slice(0, i)];
@@ -365,6 +402,15 @@ function CourseView({
     </div>
   );
 
+  const sideGroup = side.length > 0 && (
+    <optgroup label={t('Desvíos del rival ({n})', { n: side.length })}>
+      {side.map((l) => (
+        <option key={l.id} value={l.id}>
+          {label(l)}
+        </option>
+      ))}
+    </optgroup>
+  );
   const selectEl = (
           <select value={line.id} onChange={(e) => onLine(e.target.value)} aria-label={t('Variante')}>
             {extra.length ? (
@@ -392,6 +438,14 @@ function CourseView({
                     </option>
                   ))}
               </>
+            ) : side.length ? (
+              <optgroup label={t('Curso')}>
+                {own.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {label(l)}
+                  </option>
+                ))}
+              </optgroup>
             ) : (
               own.map((l) => (
                 <option key={l.id} value={l.id}>
@@ -399,6 +453,7 @@ function CourseView({
                 </option>
               ))
             )}
+            {sideGroup}
           </select>
   );
 
@@ -421,8 +476,8 @@ function CourseView({
             <BookOpen size={18} />
           </button>
         )}
-        <span className="m-chip mono" title={t('{n} de {total} aprendidas', { n: done, total: course.lines.length })}>
-          {done}/{course.lines.length}
+        <span className="m-chip mono" title={t('{n} de {total} aprendidas', { n: done, total: main.length })}>
+          {done}/{main.length}
         </span>
       </div>
       <div className="m-variant">{selectEl}</div>
@@ -466,7 +521,7 @@ function CourseView({
             <span className={`piece-dot ${line.side}`} />
             <h2>{tr(course.name)}</h2>
             <span className="muted">
-              {t('{n} de {total} aprendidas', { n: done, total: course.lines.length })}
+              {t('{n} de {total} aprendidas', { n: done, total: main.length })}
             </span>
           </div>
           {hasPuzzles && (
@@ -820,6 +875,115 @@ function PickedHeader({ p, extra }: { p: Picked; extra?: ReactNode }) {
       </div>
       {extra}
     </div>
+  );
+}
+
+/**
+ * Practice of the whole repertoire of one colour: any line of its courses (deviations included),
+ * the common ones more often, so the opponent can surprise you like in a real game.
+ */
+function RepPractice({
+  courses,
+  side,
+  progress,
+  onResult,
+  onBack,
+}: {
+  courses: Course[];
+  side: Side;
+  progress: Progress;
+  onResult: (l: CourseLine, p: boolean) => void;
+  onBack: () => void;
+}) {
+  const map = useOpeningMap();
+  const ids = loadRepertoire()?.[side] ?? [];
+  const pool = useMemo(
+    () => courses.filter((c) => ids.includes(c.id)).flatMap((c) => c.lines.filter((l) => !l.trap).map((line) => ({ course: c, line }))),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [courses, ids.join(',')],
+  );
+  const pick = (avoid?: CourseLine) => {
+    if (!map || !pool.length) return null;
+    const cands = pool.length > 1 ? pool.filter((p) => p.line !== avoid) : pool;
+    // Popularity, a little less weight for lines you know well.
+    const w = cands.map((p) => Math.sqrt(lineWeight(map, p.line.moves.map((m) => m.san))) * (progress[lineKey(p.line)]?.learned && !isDue(progress[lineKey(p.line)]) ? 0.5 : 1));
+    let r = Math.random() * w.reduce((a, b) => a + b, 0);
+    for (let i = 0; i < cands.length; i++) if ((r -= w[i]) <= 0) return cands[i];
+    return cands[cands.length - 1];
+  };
+  const [cur, setCur] = useState<Picked | null>(null);
+  const [run, setRun] = useState(0);
+  const [played, setPlayed] = useState<CourseLine | null>(null);
+  useEffect(() => {
+    if (map && !cur) setCur(pick());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [map]);
+  if (!pool.length)
+    return (
+      <div className="empty-hint">
+        {t('Añade cursos a tu repertorio para practicarlo.')}{' '}
+        <button className="btn small" onClick={onBack}>
+          {t('Volver')}
+        </button>
+      </div>
+    );
+  if (!cur)
+    return (
+      <div className="empty-hint">
+        <Loader2 size={18} className="spin" />
+      </div>
+    );
+  const next = () => {
+    setPlayed(null);
+    setCur(pick(cur.line));
+    setRun(run + 1);
+  };
+  return (
+    <Drill
+      key={`${lineKey(cur.line)}-${run}`}
+      line={cur.line}
+      course={cur.course}
+      mode="practice"
+      runId={run}
+      hideName
+      onResult={(p, l) => {
+        setPlayed(l);
+        onResult(l, p);
+      }}
+      header={
+        <>
+          <button className="btn ghost small" style={{ alignSelf: 'flex-start' }} onClick={onBack}>
+            <ArrowLeft size={16} /> {t('Repertorio')}
+          </button>
+          <p className="fine-print">
+            {t('Práctica del repertorio: el rival elige sus jugadas según lo que más se juega, incluidos los desvíos. Responde con lo que has aprendido.')}
+          </p>
+          <div className="card picked">
+            <span className={`piece-dot ${side}`} />
+            <div>
+              <b>{side === 'white' ? t('Repertorio con blancas') : t('Repertorio con negras')}</b>
+              <div className="muted">{played ? `${tr(cur.course.name)} · ${tr(played.name)}` : '?'}</div>
+            </div>
+          </div>
+        </>
+      }
+      actions={(status) =>
+        status === 'done' || status === 'failed' ? (
+          <>
+            <button className="btn" onClick={() => setRun(run + 1)}>
+              <RotateCcw size={16} /> {t('Repetir')}
+            </button>
+            <button className="btn primary" onClick={next}>
+              <Shuffle size={16} /> {t('Otra variante')}
+            </button>
+          </>
+        ) : (
+          <button className="btn ghost" onClick={next}>
+            {t('Saltar')} <ArrowRight size={16} />
+          </button>
+        )
+      }
+    />
   );
 }
 

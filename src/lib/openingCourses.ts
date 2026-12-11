@@ -15,6 +15,7 @@ export interface CourseStep {
   san: string;
   text?: Text;
   draw?: string; // explicit arrows / squares for the explanation ("c4f7 f7")
+  lead?: Text; // said before the explanation (the generated deviation lines)
 }
 export interface CourseLine {
   id: string;
@@ -23,6 +24,8 @@ export interface CourseLine {
   side: Side;
   trap?: boolean;
   extra?: boolean; // taken from the opening database
+  /** The opponent leaves the course's theory: popular move at ply `at` instead of `book`. */
+  sideline?: { at: number; share: number; book: string[]; link: string | null };
   intro?: Text;
   outro?: Text;
   moves: CourseStep[];
@@ -74,6 +77,21 @@ function note(sans: string[], i: number) {
   }
   return NOTES.get(sans.slice(0, i + 1).join(' '));
 }
+// The same notes, but only those written for one side (a note in a course for the other side would
+// speak with the wrong voice), for the generated lines of the opponent's deviations.
+let SIDE_NOTES: Record<Side, Map<string, { text: Text; draw?: string }>> | null = null;
+function sideNote(sans: string[], i: number, side: Side) {
+  if (!SIDE_NOTES) {
+    SIDE_NOTES = { white: new Map(), black: new Map() };
+    for (const s of ['white', 'black'] as const) {
+      const m = SIDE_NOTES[s];
+      const add = (k: string, [es, en, draw]: readonly string[]) => m.set(k.trim().replace(/\s+/g, ' '), { text: { es, en }, draw });
+      for (const [k, v] of Object.entries(THEORY_NOTES)) add(k, v);
+      for (const c of ALL_COURSES) if (c.side === s) for (const [k, v] of Object.entries(c.notes ?? {})) add(k, v);
+    }
+  }
+  return SIDE_NOTES[side].get(sans.slice(0, i + 1).join(' '));
+}
 const step = (sans: string[], i: number): CourseStep => {
   const n = note(sans, i);
   return { san: sans[i], text: n?.text, draw: n?.draw };
@@ -81,12 +99,86 @@ const step = (sans: string[], i: number): CourseStep => {
 
 let cache: Promise<Course[]> | null = null;
 
+export interface SidelineData {
+  id: string;
+  moves: string;
+  at: number;
+  book: string[];
+  share: number;
+  eco: string | null;
+  name: string | null;
+  link: string | null;
+}
+
 export function loadCourses(): Promise<Course[]> {
-  cache ??= import('../data/openingLines.json').then((m) => build(m.default as unknown as [string, string, string][]));
+  cache ??= Promise.all([import('../data/openingLines.json'), import('../data/sidelines.json')]).then(([m, s]) =>
+    build(m.default as unknown as [string, string, string][], s.default as unknown as Record<string, SidelineData[]>),
+  );
   return cache;
 }
 
-function build(rows: [string, string, string][]): Course[] {
+const SAN_ES: Record<string, string> = { K: 'R', Q: 'D', R: 'T', B: 'A', N: 'C' };
+const sanEs = (s: string) => s.replace(/^[KQRBN]/, (c) => SAN_ES[c]).replace(/=([QRBN])/, (_, c) => `=${SAN_ES[c]}`);
+/** "3…Bc5" / "4.d4": a move with its number, ply counted from 0. */
+const moveLabel = (san: string, ply: number, es: boolean) => `${Math.floor(ply / 2) + 1}${ply % 2 ? '…' : '.'}${es ? sanEs(san) : san}`;
+
+/** The opponent's popular deviations from a course, as lines of the course (scripts/build-sidelines.mjs). */
+function sidelineLines(c: CourseData, data: SidelineData[], all: CourseData[]): CourseLine[] {
+  return data.map((d) => {
+    const sans = d.moves.split(' ');
+    const dev = sans[d.at];
+    const reply = sans[d.at + 1];
+    const label = (es: boolean) => moveLabel(dev, d.at, es);
+    const books = (es: boolean) => d.book.map((b) => moveLabel(b, d.at, es)).join(es ? ' o ' : ' or ');
+    // Another opening is named by its family ("Defensa Philidor"); one of this course, by its variation.
+    const fam = d.name ? familyOf(d.name) : '';
+    const opening = !d.name ? '' : c.families.includes(fam) ? variationOf(d.name).split(',')[0].trim() || familyName(fam) : familyName(fam);
+    const link = d.link ? all.find((x) => x.id === d.link) : undefined;
+    const before = (es: boolean) => numbered(sans.slice(0, d.at).map((x) => (es ? sanEs(x) : x)));
+    const name: Text = {
+      es: `${label(true)}${opening ? ` · ${opening}` : ''}`,
+      en: `${label(false)}${opening ? ` · ${opening}` : ''}`,
+    };
+    const fullName = d.name ? ` (${d.name})` : '';
+    const intro: Text = {
+      es: `Desvío del rival. Después de ${before(true)}, lo que estudias en este curso es ${books(true)}, pero en el ${d.share}% de las partidas el rival juega ${label(true)}${fullName}.\n\nAquí aprendes la respuesta recomendada (la más jugada entre las que Stockfish considera buenas) y los planes de las jugadas siguientes.${link ? `\n\nSi quieres conocer esta apertura desde el otro lado, tienes el curso «${link.name.es}».` : ''}`,
+      en: `Opponent's deviation. After ${before(false)}, what this course studies is ${books(false)}, but in ${d.share}% of the games the opponent plays ${label(false)}${fullName}.\n\nHere you learn the recommended answer (the most played among those Stockfish considers good) and the plans of the next moves.${link ? `\n\nTo see this opening from the other side, there is the «${link.name.en}» course.` : ''}`,
+    };
+    const moves = sans.map((san, i): CourseStep => {
+      const n = sideNote(sans, i, c.side);
+      // The deviation and the answer are announced; the explanation is the note, or the automatic one.
+      if (i === d.at)
+        return {
+          san,
+          text: n?.text,
+          draw: n?.draw,
+          lead: {
+            es: `¡Desvío! El rival juega ${label(true)} en lugar de ${books(true)} (${d.share}% de las partidas).`,
+            en: `A deviation! The opponent plays ${label(false)} instead of ${books(false)} (${d.share}% of the games).`,
+          },
+        };
+      if (i === d.at + 1 && reply)
+        return {
+          san,
+          text: n?.text,
+          draw: n?.draw,
+          lead: { es: `Respuesta recomendada: ${moveLabel(reply, i, true)}.`, en: `Recommended answer: ${moveLabel(reply, i, false)}.` },
+        };
+      return { san, text: n?.text, draw: n?.draw };
+    });
+    return {
+      id: d.id,
+      courseId: c.id,
+      name,
+      side: c.side,
+      intro,
+      sideline: { at: d.at, share: d.share, book: d.book, link: d.link },
+      moves,
+    };
+  });
+}
+
+function build(rows: [string, string, string][], sidelines: Record<string, SidelineData[]>): Course[] {
   type Row = { eco: string; name: string; moves: string[] };
   const fams = new Map<string, Row[]>();
   for (const [eco, name, moves] of rows) {
@@ -181,7 +273,7 @@ function build(rows: [string, string, string][]): Course[] {
       intro: c.intro ?? guidedIntro(c),
       ideas: c.ideas,
       theory: c.theory ?? THEORY[c.id],
-      lines,
+      lines: [...lines, ...sidelineLines(c, sidelines[c.id] ?? [], ALL_COURSES)],
       first: defining(lines, c.side),
     };
   });

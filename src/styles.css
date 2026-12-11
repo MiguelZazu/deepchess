@@ -3930,3 +3930,448 @@ details.more[open] summary svg {
   border-top: 1px solid var(--line);
   flex-wrap: wrap;
 }
+
+/* ---------- Calculation training ---------- */
+.calc .open-modes {
+  margin-bottom: 12px;
+}
+.calc-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.calc-info .fine-print {
+  margin: 0 0 8px;
+}
+.calc-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.calc-meta .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.calc-task {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.calc-last {
+  margin: 0;
+  font-size: 13.5px;
+}
+.calc-pieces {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 13px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--bg-2);
+}
+.calc-pieces .piece-dot {
+  vertical-align: middle;
+  margin-right: 4px;
+}
+.calc-line {
+  min-height: 44px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px dashed var(--line-2);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.calc-line.good {
+  border-color: var(--good);
+}
+.calc-line.bad {
+  border-color: var(--bad);
+}
+.calc-msg {
+  margin: 0;
+  color: #e0a94a;
+  font-size: 13px;
+}
+.calc-result {
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-size: 13.5px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.calc-result.good {
+  background: color-mix(in srgb, var(--good) 14%, transparent);
+}
+.calc-result.bad {
+  background: color-mix(in srgb, var(--bad) 14%, transparent);
+}
+.eval-opts {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 6px;
+}
+.quiz-opt.on {
+  border-color: var(--accent);
+}
+
+/* ---------- Openings map ---------- */
+.map-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.map-panel .card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.map-crumbs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.map-crumbs .icon-btn {
+  width: 32px;
+  height: 32px;
+  flex: none;
+}
+.map-crumbs .icon-btn:disabled {
+  opacity: 0.4;
+}
+.map-path {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 4px;
+  font-size: 13px;
+  min-width: 0;
+}
+.map-path button {
+  padding: 2px 4px;
+  border-radius: 5px;
+  color: var(--text-2);
+}
+.map-path button:hover,
+.map-path button.cur {
+  color: var(--text-1);
+  background: var(--bg-3);
+}
+.map-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.map-name b {
+  font-size: 15px;
+}
+.map-name .eco {
+  margin-left: 6px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+.map-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.map-tags .chip,
+.course-chip,
+.rep-chip,
+.rep-add {
+  padding: 3px 9px;
+  font-size: 12px;
+}
+.map-moves {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.map-move {
+  display: grid;
+  grid-template-columns: 62px minmax(70px, 1fr) 46px minmax(0, 1.4fr) 14px;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 6px;
+  border-radius: 7px;
+  text-align: left;
+  font-size: 13px;
+}
+.map-move:hover {
+  background: var(--bg-2);
+}
+.mm-san {
+  font-weight: 700;
+  color: var(--text-1);
+}
+.mm-bar {
+  position: relative;
+  height: 16px;
+  border-radius: 4px;
+  background: var(--bg-2);
+  overflow: hidden;
+}
+.mm-bar i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--accent-soft);
+  border-right: 2px solid var(--accent);
+}
+.mm-bar em {
+  position: relative;
+  font-style: normal;
+  font-size: 11px;
+  padding-left: 5px;
+  line-height: 16px;
+  color: var(--text-1);
+}
+.mm-eval {
+  text-align: right;
+  color: var(--text-2);
+}
+.mm-eval.good {
+  color: var(--good);
+}
+.mm-eval.bad {
+  color: var(--bad);
+}
+.mm-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-3);
+  font-size: 12px;
+}
+.mm-best {
+  color: #e6b84a;
+  fill: #e6b84a;
+  margin-right: 3px;
+  vertical-align: -1px;
+}
+.map-advice h4,
+.map-courses h4,
+.map-theory h4,
+.rep-side h4 {
+  margin: 4px 0 6px;
+  font-size: 13.5px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.map-advice ul,
+.map-theory ul {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 13px;
+}
+.map-advice li .course-chip {
+  margin-left: 6px;
+}
+button.link {
+  color: var(--accent);
+  padding: 0;
+}
+button.link:hover {
+  text-decoration: underline;
+}
+.map-theory p {
+  margin: 0 0 8px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.map-sw {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.map-sw b.good {
+  color: var(--good);
+}
+.map-sw b.bad {
+  color: var(--bad);
+}
+.m-map .map-crumbs {
+  padding: 4px 0;
+}
+.m-map-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding-bottom: 6px;
+}
+.m-map-head .map-head {
+  flex: 1;
+  min-width: 0;
+}
+.m-map-moves {
+  max-height: 34vh;
+  overflow-y: auto;
+  padding-top: 6px;
+}
+@media (max-width: 520px) {
+  .map-sw {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ---------- Repertoire ---------- */
+.repertoire {
+  max-width: 1100px;
+  margin: 0 auto;
+}
+.rep-cols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+.rep-side {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.rep-side h3 {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+}
+.rep-side > .btn {
+  align-self: flex-start;
+}
+.rep-chip {
+  gap: 4px;
+  padding-right: 4px;
+}
+.rep-chip .link {
+  color: var(--text-1);
+}
+.icon-btn.tiny {
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  border: 0;
+  background: transparent;
+}
+.rep-add {
+  position: relative;
+  cursor: pointer;
+}
+.rep-add select {
+  background: transparent;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  padding: 0;
+  cursor: pointer;
+}
+.rep-cov {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.rep-cov .cc-bar {
+  flex: 1;
+}
+.rep-cov b {
+  font-size: 15px;
+}
+.rep-side .fine-print {
+  margin: -4px 0 0;
+}
+.rep-holes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13px;
+}
+.rep-holes li {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--bg-2);
+}
+.rep-holes .small {
+  font-size: 12px;
+}
+.rep-side p.good {
+  color: var(--good);
+  margin: 0;
+}
+.calc-modes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  margin-bottom: 10px;
+}
+.calc-modes button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 8px;
+  border-radius: 8px;
+  font-size: 13px;
+  color: var(--text-2);
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+}
+.calc-modes button.active {
+  color: var(--text-1);
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+}
+.m-ct .calc-panel {
+  gap: 6px;
+}
+.m-ct .calc-info .fine-print {
+  display: none;
+}
+.m-ct .calc-meta {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+}
+.m-ct .calc-meta .chip {
+  padding: 3px 9px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.m-ct .eval-opts {
+  grid-template-columns: repeat(3, 1fr);
+}
+.m-ct .eval-opts .quiz-opt {
+  padding: 6px 4px;
+  font-size: 12px;
+  text-align: center;
+}
+.m-ct .calc-line {
+  min-height: 0;
+  padding: 6px 10px;
+  font-size: 13px;
+}
+.m-ct .calc-pieces {
+  padding: 6px 8px;
+  font-size: 12px;
+}
+.m-ct .calc-last,
+.m-ct .calc-result {
+  font-size: 12.5px;
+}
+.m-ct .puzzle-actions .btn {
+  padding-top: 7px;
+  padding-bottom: 7px;
+}
