@@ -392,7 +392,7 @@ export function RepertoireView({
   return (
     <div className="repertoire">
       <p className="fine-print">
-        {t('Elige los cursos que juegas con cada color. Verás qué parte de las respuestas del rival cubren (según su frecuencia en Lichess) y los huecos que quedan, con el curso o el desvío que los cubre. La práctica del repertorio elige las variantes según lo que más se juega.')}
+        {t('Elige las aperturas que juegas con cada color (con teoría o de la base de datos). Verás qué parte de las respuestas del rival cubren (según su frecuencia en Lichess) y los huecos que quedan, con el curso o el desvío que los cubre. La práctica del repertorio elige las variantes según lo que más se juega.')}
       </p>
       <div className="rep-cols">
         {(['white', 'black'] as const).map((side) => (
@@ -431,7 +431,10 @@ function RepSide({
 }) {
   const mine = chosen.map((id) => courses.find((c) => c.id === id)).filter((c): c is Course => !!c);
   const { covered, holes } = useMemo(() => coverage(map, mine, side), [map, chosen.join(','), side]); // eslint-disable-line react-hooks/exhaustive-deps
-  const options = courses.filter((c) => c.guided && c.side === side && !chosen.includes(c.id));
+  const options = courses.filter((c) => c.side === side && !chosen.includes(c.id));
+  const byName = (a: Course, b: Course) => tr(a.name).localeCompare(tr(b.name));
+  const guidedOpts = options.filter((c) => c.guided);
+  const dbOpts = options.filter((c) => !c.guided).sort(byName);
   const big = holes.filter((h) => h.weight >= 0.004).slice(0, 12);
   const pct = Math.round(covered * 100);
   return (
@@ -458,11 +461,26 @@ function RepSide({
             aria-label={t('Añadir curso')}
           >
             <option value="">{t('Añadir curso')}</option>
-            {options.map((c) => (
-              <option key={c.id} value={c.id}>
-                {tr(c.name)}
-              </option>
-            ))}
+            <optgroup label={t('Aperturas con teoría y explicaciones')}>
+              {guidedOpts.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {tr(c.name)}
+                </option>
+              ))}
+            </optgroup>
+            {dbOpts.length > 0 && (
+              <optgroup label={t('Más aperturas de la base de datos')}>
+                {dbOpts.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {`${tr(c.name)} · ${c.first
+                      .split(' ')
+                      .slice(0, 6)
+                      .map((m, i) => (i % 2 === 0 ? `${i / 2 + 1}.${localSan(m)}` : localSan(m)))
+                      .join(' ')}`}
+                  </option>
+                ))}
+              </optgroup>
+            )}
           </select>
         </label>
       </div>

@@ -126,7 +126,7 @@ DeepChess es una app para analizar tus partidas y entrenar (problemas, cálculo 
 - Se navega jugada a jugada o moviendo piezas en el tablero.
 
 ### Repertorio
-- Eliges tus cursos con blancas y con negras.
+- Eliges tus aperturas con blancas y con negras: las que tienen teoría y también las de la base de datos (con sus primeras jugadas para distinguirlas).
 - **Cobertura**: qué porcentaje de las partidas reales sigue tu repertorio.
 - **Huecos**: las respuestas del rival que ningún curso cubre, ordenadas por frecuencia.
 - **Practicar este repertorio**: variantes al azar, con más peso para las más frecuentes.
