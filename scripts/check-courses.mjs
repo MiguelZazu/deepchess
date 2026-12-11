@@ -50,15 +50,18 @@ for (const c of ALL) {
   );
 }
 const notes = [...Object.keys(THEORY_NOTES), ...ALL.flatMap((c) => Object.keys(c.notes ?? {}))];
-// Notes are shared by every course: the same position must not be explained twice.
-const owner = new Map(Object.keys(THEORY_NOTES).map((k) => [k, 'theory']));
+// Notes are shared by the courses of one side (a course uses its side's note first): the same
+// position must not be explained twice for the same side, nor in the general theory and a course.
+const owner = { white: new Map(), black: new Map() };
+const theory = new Set(Object.keys(THEORY_NOTES));
 for (const c of ALL)
   for (const k of Object.keys(c.notes ?? {})) {
-    if (owner.has(k)) {
-      console.log(`note "${k}" defined in ${owner.get(k)} and ${c.id}`);
+    const prev = theory.has(k) ? 'theory' : owner[c.side].get(k);
+    if (prev) {
+      console.log(`note "${k}" defined in ${prev} and ${c.id}`);
       bad++;
     }
-    owner.set(k, c.id);
+    owner[c.side].set(k, c.id);
   }
 for (const k of notes)
   if (!prefixes.has(k)) {

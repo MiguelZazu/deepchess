@@ -5,6 +5,7 @@ import { L, ln, type CourseData } from './courses.ts';
 import { MORE_COURSES_BLACK } from './coursesMoreBlack.ts';
 import { EXTRA_WHITE } from './coursesExtraWhite.ts';
 import { EXTRA_BLACK } from './coursesExtraBlack.ts';
+import { VS_BLACK, VS_WHITE } from './coursesVs.ts';
 
 const WHITE: CourseData[] = [
   // ------------------------------------------------------------------ English Opening
@@ -379,4 +380,4 @@ const WHITE: CourseData[] = [
   },
 ];
 
-export const MORE_COURSES: CourseData[] = [...WHITE, ...EXTRA_WHITE, ...MORE_COURSES_BLACK, ...EXTRA_BLACK];
+export const MORE_COURSES: CourseData[] = [...WHITE, ...EXTRA_WHITE, ...VS_WHITE, ...MORE_COURSES_BLACK, ...EXTRA_BLACK, ...VS_BLACK];

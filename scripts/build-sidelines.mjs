@@ -41,17 +41,18 @@ const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g
 // ------------------------------------------------------------------ candidate deviations
 const tasks = [];
 for (const c of ALL) {
-  const lines = c.lines.filter((l) => !l.trap).map(sansOf);
+  const own = c.lines.filter((l) => !l.trap);
   const tree = new Map(); // path -> set of next moves
-  const positions = new Set();
-  for (const sans of lines) {
+  const positions = new Map(); // position -> id of the first line that reaches it
+  for (const l of own) {
+    const sans = sansOf(l);
     const g = new Chess();
     sans.forEach((san, i) => {
       const p = sans.slice(0, i).join(' ');
       if (!tree.has(p)) tree.set(p, new Set());
       tree.get(p).add(san);
       g.move(san);
-      positions.add(epd(g.fen()));
+      if (!positions.has(epd(g.fen()))) positions.set(epd(g.fen()), l.id);
     });
   }
   const opponentAt = (i) => (i % 2 === 0) !== (c.side === 'white');
@@ -127,6 +128,19 @@ await Promise.all(
         g.move(san);
         sans.push(san);
       }
+      // A move order that comes back into the course within a few moves ends there: the line
+      // teaches that it transposes into a variation you know.
+      const back = new Chess();
+      let into = null;
+      for (let i = 0; i < sans.length; i++) {
+        back.move(sans[i]);
+        const id = i > t.at && i <= t.at + 6 ? t.positions.get(epd(back.fen())) : undefined;
+        if (id) {
+          into = id;
+          sans.length = i + 1;
+          break;
+        }
+      }
       // The deepest named position along the line.
       let eco = null;
       let name = null;
@@ -137,20 +151,9 @@ await Promise.all(
         if (n) [eco, name] = n;
       }
       // A course for the other side that plays this opening.
-      // A move order that comes straight back into the course is not worth a line of its own.
-      const back = new Chess();
-      let returns = false;
-      sans.forEach((s, i) => {
-        back.move(s);
-        if (i > t.at && i <= t.at + 6 && t.positions.has(epd(back.fen()))) returns = true;
-      });
-      if (returns) {
-        done++;
-        continue;
-      }
       const dev = t.path.split(' ');
       const link = ALL.find((o) => o.side !== c.side && o.lines.some((l) => !l.trap && dev.every((s, i) => sansOf(l)[i] === s)))?.id ?? null;
-      (out[c.id] ??= []).push({ id: `sl-${slug(dev.slice(t.at).join(' '))}-${t.at}`, moves: sans.join(' '), at: t.at, book: t.book, share: t.share, eco, name, link });
+      (out[c.id] ??= []).push({ id: `sl-${slug(dev.slice(t.at).join(' '))}-${t.at}`, moves: sans.join(' '), at: t.at, book: t.book, share: t.share, eco, name, link, into });
       if (++done % 20 === 0) process.stderr.write(`  ${done}/${tasks.length}\n`);
     }
   }),

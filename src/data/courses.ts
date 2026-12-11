@@ -126,6 +126,33 @@ export const COURSES: CourseData[] = [
         outro: L('Las blancas tienen un desarrollo rapidísimo y ataque a cambio del peón.', 'White has lightning-fast development and attack for the pawn.'),
       },
       {
+        id: 'evans-declined',
+        name: L('Evans rehusado (4...Ab6)', 'Evans Gambit declined (4...Bb6)'),
+        intro: L(
+          'No todos aceptan el gambito Evans. Si el alfil se retira a b6, el peón de b4 nos sirve para ganar espacio: a4 amenaza encerrar el alfil con a5.',
+          'Not everyone accepts the Evans Gambit. If the bishop drops back to b6, the b4 pawn helps us gain space: a4 threatens to trap the bishop with a5.',
+        ),
+        moves: [
+          ['e4'],
+          ['e5'],
+          ['Nf3'],
+          ['Nc6'],
+          ['Bc4'],
+          ['Bc5'],
+          ['b4', 'El gambito Evans: ofrecemos un peón para ganar tiempo con c3 y d4.', 'The Evans Gambit: we offer a pawn to gain time with c3 and d4.'],
+          ['Bb6', 'Las negras rehúsan el gambito y retiran el alfil.', 'Black declines the gambit and drops the bishop back.'],
+          ['a4', 'Amenazamos a5, que dejaría al alfil de b6 sin casillas.', 'We threaten a5, which would leave the b6 bishop with no squares.'],
+          ['a6', 'Las negras le dan una salida al alfil por a7.', 'Black gives the bishop an exit via a7.'],
+          ['d3', 'Juego tranquilo como en el Pianissimo: defendemos e4 y abrimos el alfil de c1.', 'Calm play as in the Pianissimo: we defend e4 and open the c1 bishop.'],
+          ['Nf6'],
+          ['O-O'],
+          ['O-O'],
+          ['Nbd2', 'El caballo puede ir a c4 para cambiar el alfil de b6, o a f1 y g3.', 'The knight can go to c4 to trade the b6 bishop, or to f1 and g3.'],
+          ['d6'],
+          ['c3', 'c3 prepara d4. Tenemos más espacio en el flanco de dama gracias a a4 y b4.', 'c3 prepares d4. We have more queenside space thanks to a4 and b4.'],
+        ],
+      },
+      {
         id: 'two-knights',
         name: L('Dos Caballos con 4.d3', 'Two Knights with 4.d3'),
         moves: [

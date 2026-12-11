@@ -92,8 +92,9 @@ function sideNote(sans: string[], i: number, side: Side) {
   }
   return SIDE_NOTES[side].get(sans.slice(0, i + 1).join(' '));
 }
-const step = (sans: string[], i: number): CourseStep => {
-  const n = note(sans, i);
+/** A move with its note: the one written for `side` if there is one, otherwise any. */
+const step = (sans: string[], i: number, side?: Side): CourseStep => {
+  const n = (side && sideNote(sans, i, side)) || note(sans, i);
   return { san: sans[i], text: n?.text, draw: n?.draw };
 };
 
@@ -108,6 +109,7 @@ export interface SidelineData {
   eco: string | null;
   name: string | null;
   link: string | null;
+  into?: string | null; // id of the course line it transposes into
 }
 
 export function loadCourses(): Promise<Course[]> {
@@ -140,6 +142,12 @@ function sidelineLines(c: CourseData, data: SidelineData[], all: CourseData[]): 
       en: `${label(false)}${opening ? ` · ${opening}` : ''}`,
     };
     const fullName = d.name ? ` (${d.name})` : '';
+    const into = d.into ? c.lines.find((l) => l.id === d.into)?.name : undefined;
+    // A move order that comes back to a position of the course: the line says which one.
+    const outro: Text | undefined = into && {
+      es: `¡Transposición! Por otro orden de jugadas hemos llegado a la misma posición que en «${into.es}». A partir de aquí ya conoces el plan.`,
+      en: `A transposition! By another move order we have reached the same position as in «${into.en}». From here on you already know the plan.`,
+    };
     const intro: Text = {
       es: `Desvío del rival. Después de ${before(true)}, lo que estudias en este curso es ${books(true)}, pero en el ${d.share}% de las partidas el rival juega ${label(true)}${fullName}.\n\nAquí aprendes la respuesta recomendada (la más jugada entre las que Stockfish considera buenas) y los planes de las jugadas siguientes.${link ? `\n\nSi quieres conocer esta apertura desde el otro lado, tienes el curso «${link.name.es}».` : ''}`,
       en: `Opponent's deviation. After ${before(false)}, what this course studies is ${books(false)}, but in ${d.share}% of the games the opponent plays ${label(false)}${fullName}.\n\nHere you learn the recommended answer (the most played among those Stockfish considers good) and the plans of the next moves.${link ? `\n\nTo see this opening from the other side, there is the «${link.name.en}» course.` : ''}`,
@@ -173,6 +181,7 @@ function sidelineLines(c: CourseData, data: SidelineData[], all: CourseData[]): 
       side: c.side,
       intro,
       sideline: { at: d.at, share: d.share, book: d.book, link: d.link },
+      outro,
       moves,
     };
   });
@@ -260,7 +269,7 @@ function build(rows: [string, string, string][], sidelines: Record<string, Sidel
         trap: l.trap,
         intro: l.intro,
         outro: l.outro,
-        moves: moves.map(([san, es, en, draw], i) => (es ? { san, text: { es, en: en ?? es }, draw } : step(sans, i))),
+        moves: moves.map(([san, es, en, draw], i) => (es ? { san, text: { es, en: en ?? es }, draw } : step(sans, i, c.side))),
       };
     });
     return {
