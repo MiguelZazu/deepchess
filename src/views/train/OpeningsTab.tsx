@@ -692,9 +692,11 @@ function Drill({
   theory,
   tree,
   hideName,
+  extra,
 }: {
   line: CourseLine;
   course?: Course;
+  extra?: Course[]; // more courses whose book moves count as right
   mode: DrillMode;
   runId: number;
   onResult: (perfect: boolean, line: CourseLine) => void;
@@ -707,7 +709,7 @@ function Drill({
 }) {
   const [tab, setTab] = useState<'coach' | 'theory' | 'tree'>('coach');
   const look = useLook();
-  const d = useCourseDrill(lineProp, mode, onResult, runId, preface, course);
+  const d = useCourseDrill(lineProp, mode, onResult, runId, preface, course, extra);
   const line = d.line ?? lineProp;
   const ended = d.status === 'done' || d.status === 'failed';
   const shownName = hideName && !ended ? t('Variante oculta: la elige el rival') : tr(line.name);
@@ -897,11 +899,12 @@ function RepPractice({
 }) {
   const map = useOpeningMap();
   const ids = loadRepertoire()?.[side] ?? [];
-  const pool = useMemo(
-    () => courses.filter((c) => ids.includes(c.id)).flatMap((c) => c.lines.filter((l) => !l.trap).map((line) => ({ course: c, line }))),
+  const mine = useMemo(
+    () => courses.filter((c) => ids.includes(c.id)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [courses, ids.join(',')],
   );
+  const pool = useMemo(() => mine.flatMap((c) => c.lines.filter((l) => !l.trap).map((line) => ({ course: c, line }))), [mine]);
   const pick = (avoid?: CourseLine) => {
     if (!map || !pool.length) return null;
     const cands = pool.length > 1 ? pool.filter((p) => p.line !== avoid) : pool;
@@ -946,6 +949,7 @@ function RepPractice({
       mode="practice"
       runId={run}
       hideName
+      extra={mine}
       onResult={(p, l) => {
         setPlayed(l);
         onResult(l, p);
@@ -956,13 +960,13 @@ function RepPractice({
             <ArrowLeft size={16} /> {t('Repertorio')}
           </button>
           <p className="fine-print">
-            {t('Práctica del repertorio: el rival elige sus jugadas según lo que más se juega, incluidos los desvíos. Responde con lo que has aprendido.')}
+            {t('Práctica del repertorio: el rival elige sus jugadas según lo que más se juega, incluidos los desvíos. Responde con lo que has aprendido: vale cualquier jugada de tus cursos.')}
           </p>
           <div className="card picked">
             <span className={`piece-dot ${side}`} />
             <div>
               <b>{side === 'white' ? t('Repertorio con blancas') : t('Repertorio con negras')}</b>
-              <div className="muted">{played ? `${tr(cur.course.name)} · ${tr(played.name)}` : '?'}</div>
+              <div className="muted">{played ? `${tr((mine.find((c) => c.lines.includes(played)) ?? cur.course).name)} · ${tr(played.name)}` : '?'}</div>
             </div>
           </div>
         </>

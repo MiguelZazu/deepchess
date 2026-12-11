@@ -752,7 +752,7 @@ export const EN: Record<string, string> = {
   Repertorio: 'Repertoire',
   'Desvíos del rival ({n})': 'Opponent\'s deviations ({n})',
   'Añade cursos a tu repertorio para practicarlo.': 'Add courses to your repertoire to practise it.',
-  'Práctica del repertorio: el rival elige sus jugadas según lo que más se juega, incluidos los desvíos. Responde con lo que has aprendido.': 'Repertoire practice: the opponent picks moves by how often they are played, deviations included. Answer with what you have learned.',
+  'Práctica del repertorio: el rival elige sus jugadas según lo que más se juega, incluidos los desvíos. Responde con lo que has aprendido: vale cualquier jugada de tus cursos.': 'Repertoire practice: the opponent picks moves by how often they are played, deviations included. Answer with what you have learned: any move from your courses counts.',
   'Repertorio con blancas': 'Repertoire with White',
   'Repertorio con negras': 'Repertoire with Black',
   // Google Drive sync

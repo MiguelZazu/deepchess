@@ -31,6 +31,8 @@ export function useCourseDrill(
   runId = 0,
   preface?: string,
   course?: Course,
+  /** More courses whose book moves are accepted too (the repertoire practice: any of your courses). */
+  extra?: Course[],
 ) {
   // The line being played. In practice it can switch to another variation of the course when the
   // learner chooses a different book move (the opponent's choices are the ones that are drawn).
@@ -167,9 +169,10 @@ export function useCourseDrill(
     }
     // Another book move of this opening: in practice the line follows it; when learning a chosen
     // variation it is pointed out without counting as a mistake.
-    if (played.san !== expected.san && course) {
+    const books = [course, ...(extra ?? [])].filter((c): c is Course => !!c);
+    if (played.san !== expected.san && books.length) {
       const prefix = [...moves.slice(0, ply).map((m) => m.san), played.san];
-      const others = linesThrough(course, prefix).filter((l) => l.side === line.side && !l.trap);
+      const others = books.flatMap((c) => linesThrough(c, prefix)).filter((l) => l.side === line.side && !l.trap);
       if (others.length) {
         if (mode === 'learn') {
           push({
