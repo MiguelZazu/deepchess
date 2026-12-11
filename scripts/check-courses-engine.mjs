@@ -12,7 +12,16 @@ const LOSS = Number(process.env.LOSS ?? 80); // centipawns lost by a taught move
 const END = Number(process.env.END ?? -150); // final evaluation for the learner
 const only = new Set(process.argv.slice(2));
 // Gambits whose defining move is objectively dubious but is the point of the course.
-const ALLOW = new Set(['bdg:d4 d5 e4', 'kings-gambit:e4 e5 f4']);
+const ALLOW = new Set([
+  'bdg:d4 d5 e4',
+  'kings-gambit:e4 e5 f4',
+  'monchess:d4 d5 e4',
+  'monchess:d4 d5 e4 dxe4 f3',
+  'alien:e4 c6 d4 d5 Nc3 dxe4 Nxe4 Nf6 Ng5 h6 Nxf7',
+  'alien:e4 c6 d4 d5 Nc3 dxe4 Nxe4 Bf5 Ng5 Bg6 N1f3 h6 Ne6',
+]);
+// Sacrifice courses whose lines end a piece down by design (the point is the practical attack).
+const UNSOUND = new Set(['alien']);
 
 // Every learner move of every line, once per position.
 const jobs = [];
@@ -33,7 +42,7 @@ for (const c of [...COURSES, ...MORE_COURSES]) {
         jobs.push({ kind: 'move', where: `${c.id}/${line.id}`, ply: i, san, fen, uci: m.lan });
       }
     });
-    if (!line.trap) jobs.push({ kind: 'end', where: `${c.id}/${line.id}`, fen: g.fen(), learnerToMove: (g.turn() === 'w') === (side === 'white') });
+    if (!line.trap && !UNSOUND.has(c.id)) jobs.push({ kind: 'end', where: `${c.id}/${line.id}`, fen: g.fen(), learnerToMove: (g.turn() === 'w') === (side === 'white') });
   }
 }
 

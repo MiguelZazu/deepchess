@@ -96,9 +96,9 @@ DeepChess es una app para analizar tus partidas y entrenar (problemas, cálculo 
 
 ## Aperturas
 
-### Cursos: 56 cursos y 203 variantes con explicaciones
+### Cursos: 58 cursos y 221 variantes con explicaciones
 - **Con blancas (27)**:
-  - aperturas: Italiana, Española, Escocesa, Londres, Gambito de Dama, Inglesa, Catalana, Gambito de Rey, Vienesa, Réti, Ataque Indio de Rey, Trompowsky, Cuatro Caballos, Colle, Ataque Torre, Jobava, Bird, Larsen y Blackmar-Diemer;
+  - aperturas: Italiana, Española, Escocesa, Londres, Gambito de Dama, Inglesa, Catalana, Gambito de Rey, Vienesa, Réti, Ataque Indio de Rey, Trompowsky, Cuatro Caballos, Colle, Ataque Torre, Jobava, Bird, Larsen, Blackmar-Diemer, Gambito Monchess (1.d4 d5 2.e4 dxe4 3.f3) y Gambito Alien contra la Caro-Kann (con el Gambito Marciano);
   - contra defensas concretas: Siciliana (Alapin), Francesa (Avance), Caro-Kann (Avance), Escandinava, Pirc/Moderna, Alekhine y raras a 1.e4, Petrov y gambitos (Stafford, Elefante, Letón, Damiano), Holandesa y raras a 1.d4.
 - **Con negras (29)**:
   - Siciliana (más Dragón, Dragón Acelerado, Sveshnikov y Taimanov), Francesa, Caro-Kann, Escandinava, India de Rey, Gambito de Dama Rehusado, Eslava/Semieslava, Nimzoindia, India de Dama/Bogoindia, Grünfeld, Holandesa, Benoni, Benko, Pirc/Moderna, Alekhine, Petrov, Gambito de Dama Aceptado, Berlinesa, Marshall, Philidor, Tarrasch, Budapest, Albin y Chigorin;
