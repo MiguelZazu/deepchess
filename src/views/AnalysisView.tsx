@@ -12,11 +12,13 @@ import {
   FlipVertical2,
   ListOrdered,
   MoreHorizontal,
+  PencilLine,
   Play,
   RotateCcw,
   Sparkles,
   Undo2,
 } from 'lucide-react';
+import { PositionEditor } from '../components/PositionEditor';
 import { FitBoard, MScreen, Sheet, TopBarSlot, useIsMobile } from '../components/mobile';
 import { CLASS_META, ClassIcon } from '../components/ClassIcon';
 import { formatEval, numberedLine } from '../lib/chess';
@@ -54,8 +56,12 @@ const GLYPH: Record<string, string> = { p: '♟', n: '♞', b: '♝', r: '♜', 
 interface Props {
   game: GameSummary | null;
   perspective?: string;
+  /** Free board: start from this position instead of the initial one (position editor). */
+  freeFen?: string;
   settings: Settings;
   onSettings: (s: Settings) => void;
+  /** Opens a game, or the free board from a position. */
+  onLoad: (game: GameSummary | null, freeFen?: string) => void;
 }
 
 interface Variation {
@@ -73,7 +79,7 @@ interface LiveState {
   terminal?: string;
 }
 
-export function AnalysisView({ game, perspective, settings, onSettings }: Props) {
+export function AnalysisView({ game, perspective, freeFen, settings, onSettings, onLoad }: Props) {
   // ---------- Game data ----------
   const parsed = useMemo<ParsedGame | null>(() => {
     if (!game) return null;
@@ -87,7 +93,8 @@ export function AnalysisView({ game, perspective, settings, onSettings }: Props)
   const [freeMoves, setFreeMoves] = useState<Move[]>([]);
   const isFree = !game;
   const mainMoves = parsed ? parsed.moves : freeMoves;
-  const startFen = parsed?.startFen ?? START_FEN;
+  const startFen = parsed?.startFen ?? freeFen ?? START_FEN;
+  const [editing, setEditing] = useState(false);
 
   const [ply, setPly] = useState(0);
   const [variation, setVariation] = useState<Variation | null>(null);
@@ -119,8 +126,9 @@ export function AnalysisView({ game, perspective, settings, onSettings }: Props)
       setReview(null);
       setReviewing(true);
       setProgress({ done: 0, total: moves.length + 1, positions: [] });
-      const target: ParsedGame = parsed ?? { headers: {}, startFen: START_FEN, moves: freeMoves, clocks: [] };
-      const summary = game ?? summaryFromMoves(freeMoves.map((m) => m.san).join(' '));
+      const target: ParsedGame = parsed ?? { headers: {}, startFen, moves: freeMoves, clocks: [] };
+      const setup = startFen !== START_FEN ? `[SetUp "1"]\n[FEN "${startFen}"]\n\n` : '';
+      const summary = game ?? summaryFromMoves(setup + freeMoves.map((m) => m.san).join(' '));
       try {
         const r = await reviewGame(reviewEngine(), summary.id, target, {
           depth: d,
@@ -141,7 +149,7 @@ export function AnalysisView({ game, perspective, settings, onSettings }: Props)
         }
       }
     },
-    [parsed, freeMoves, game, settings.engine, settings.reviewMaxTime],
+    [parsed, freeMoves, game, startFen, settings.engine, settings.reviewMaxTime],
   );
 
   // Reset when the game changes; load cached review or start a new one.
@@ -173,7 +181,7 @@ export function AnalysisView({ game, perspective, settings, onSettings }: Props)
       abortRef.current?.abort();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [game]);
+  }, [game, freeFen]);
 
   // ---------- Current position ----------
   const fenAt = useCallback((p: number) => (p === 0 ? startFen : mainMoves[p - 1].after), [startFen, mainMoves]);
@@ -607,6 +615,9 @@ export function AnalysisView({ game, perspective, settings, onSettings }: Props)
       >
         <Copy size={18} />
       </button>
+      <button className="icon-btn" onClick={() => setEditing(true)} aria-label={t('Editar posición')} title={t('Editar posición')}>
+        <PencilLine size={18} />
+      </button>
       {isFree && freeMoves.length > 0 && (
         <button
           className="icon-btn"
@@ -647,6 +658,21 @@ export function AnalysisView({ game, perspective, settings, onSettings }: Props)
     setPly(0);
     setReview(null);
   };
+  const editorEl = editing && (
+    <PositionEditor
+      initialFen={currentFen}
+      orientation={orientation}
+      onClose={() => setEditing(false)}
+      onPosition={(fen) => {
+        setEditing(false);
+        onLoad(null, fen);
+      }}
+      onGame={(g) => {
+        setEditing(false);
+        onLoad(g);
+      }}
+    />
+  );
 
   if (mobile && game && mView === 'summary') {
     return (
@@ -697,6 +723,7 @@ export function AnalysisView({ game, perspective, settings, onSettings }: Props)
     const shownLines = liveFresh ? live.lines.slice(0, Math.min(settings.liveLines, 3)) : [];
     return (
       <MScreen className="m-analysis">
+        {editorEl}
         <TopBarSlot>
           {game && (
             <button className="icon-btn" onClick={() => setMView('summary')} aria-label={t('Resumen')} title={t('Resumen')}>
@@ -836,6 +863,9 @@ export function AnalysisView({ game, perspective, settings, onSettings }: Props)
             <button className="btn" onClick={() => { navigator.clipboard?.writeText(currentFen); setSheet(null); }}>
               <Copy size={16} /> {t('Copiar FEN')}
             </button>
+            <button className="btn" onClick={() => { setEditing(true); setSheet(null); }}>
+              <PencilLine size={16} /> {t('Editar posición')}
+            </button>
             {isFree && freeMoves.length > 0 && (
               <button className="btn" onClick={() => { resetFree(); setSheet(null); }}>
                 <RotateCcw size={16} /> {t('Reiniciar tablero')}
@@ -861,6 +891,7 @@ export function AnalysisView({ game, perspective, settings, onSettings }: Props)
 
   return (
     <div className="analysis">
+      {editorEl}
       <section className="board-col">
         {playerBar(topColor)}
         <div className="board-row">

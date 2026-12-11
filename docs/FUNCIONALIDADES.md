@@ -53,6 +53,15 @@ DeepChess es una app para analizar tus partidas y entrenar (problemas, cálculo 
   - flechas;
   - «Jugar esta línea».
 - Girar el tablero (tecla F), copiar el FEN, reiniciar el tablero y volver a analizar.
+- **Editar posición**: coloca la posición que quieras y analízala.
+  - Mueve piezas arrastrándolas y quítalas sacándolas del tablero, con clic derecho o con la goma.
+  - Añade piezas desde la paleta, arrastrándolas o eligiéndolas y pulsando casillas.
+  - Elige el turno y los enroques (solo se permiten los posibles).
+  - Botones de posición inicial, vaciar tablero y girar.
+  - FEN editable y copiable.
+  - Pegar un FEN (pone esa posición) o un PGN (abre la partida entera).
+  - Avisa si la posición es imposible: falta un rey, peones en la primera o última fila, o el bando que no mueve está en jaque.
+  - Parte de la posición que estés viendo, también en mitad de una partida.
 - Las revisiones se guardan (hasta 150) para abrirlas al instante. La precisión se conserva siempre.
 
 ## Entrenamiento

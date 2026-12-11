@@ -56,7 +56,7 @@ function initialRoute(): Route {
   return games;
 }
 
-function loadCurrentGame(): { game: GameSummary | null; perspective?: string } {
+function loadCurrentGame(): { game: GameSummary | null; perspective?: string; freeFen?: string } {
   try {
     const raw = sessionStorage.getItem('dc:current');
     return raw ? JSON.parse(raw) : { game: null };
@@ -124,8 +124,8 @@ export default function App() {
     saveAccounts(next);
   };
 
-  const analyze = (game: GameSummary | null, perspective?: string) => {
-    const c = { game, perspective };
+  const analyze = (game: GameSummary | null, perspective?: string, freeFen?: string) => {
+    const c = { game, perspective, freeFen };
     setCurrent(c);
     try {
       sessionStorage.setItem('dc:current', JSON.stringify(c));
@@ -280,7 +280,14 @@ export default function App() {
           />
         )}
         {route.name === 'analysis' && (
-          <AnalysisView game={current.game} perspective={current.perspective} settings={settings} onSettings={updateSettings} />
+          <AnalysisView
+            game={current.game}
+            perspective={current.perspective}
+            freeFen={current.freeFen}
+            settings={settings}
+            onSettings={updateSettings}
+            onLoad={(g, fen) => analyze(g, undefined, fen)}
+          />
         )}
         {route.name === 'train' && <TrainView tab={route.tab} onTab={(tab) => navigate({ name: 'train', tab })} />}
         {route.name === 'openings' && (
