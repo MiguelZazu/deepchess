@@ -34,8 +34,9 @@ export function useCourseDrill(
   /** More courses whose book moves are accepted too (the repertoire practice: any of your courses). */
   extra?: Course[],
 ) {
-  // The line being played. In practice it can switch to another variation of the course when the
-  // learner chooses a different book move (the opponent's choices are the ones that are drawn).
+  // The line being played. Another book move of the learner (another variation, or another course of
+  // the repertoire) is not a mistake, but the learner is asked for this line's move, so that every
+  // variation gets practised and not only the favourite one.
   const [line, setLine] = useState<CourseLine | null>(lineProp);
   const lineRef = useRef(line);
   lineRef.current = line;
@@ -167,28 +168,28 @@ export function useCourseDrill(
     } catch {
       return false;
     }
-    // Another book move of this opening: in practice the line follows it; when learning a chosen
-    // variation it is pointed out without counting as a mistake.
+    // Another book move (of this course or, in the repertoire practice, of another course of yours):
+    // not a mistake, but this line's move is asked for.
     const books = [course, ...(extra ?? [])].filter((c): c is Course => !!c);
     if (played.san !== expected.san && books.length) {
       const prefix = [...moves.slice(0, ply).map((m) => m.san), played.san];
-      const others = books.flatMap((c) => linesThrough(c, prefix)).filter((l) => l.side === line.side && !l.trap);
-      if (others.length) {
-        if (mode === 'learn') {
-          push({
-            kind: 'bad',
-            san: localSan(played.san),
-            text: t('Es teoría (variante «{other}»), pero ahora estamos aprendiendo «{name}». Juega la jugada de esta variante.', {
-              other: tr(others[0].name),
-              name: tr(line.name),
-            }),
-          });
-          return false;
-        }
-        const next = others[Math.floor(Math.random() * others.length)];
-        lineRef.current = next;
-        movesRef.current = lineMoves(next);
-        setLine(next);
+      for (const c of books) {
+        const other = linesThrough(c, prefix).find((l) => (l.side ?? c.side) === line.side && !l.trap);
+        if (!other) continue;
+        const otherName = c === course ? tr(other.name) : `${tr(c.name)}: ${tr(other.name)}`;
+        push({
+          kind: 'bad',
+          san: localSan(played.san),
+          text:
+            mode === 'learn'
+              ? t('Es teoría (variante «{other}»), pero ahora estamos aprendiendo «{name}». Juega la jugada de esta variante.', { other: otherName, name: tr(line.name) })
+              : t('{san} también es teoría («{other}»), pero esta vez toca practicar «{name}». Prueba otra jugada: no cuenta como error.', {
+                  san: localSan(played.san),
+                  other: otherName,
+                  name: tr(line.name),
+                }),
+        });
+        return false;
       }
     }
     if (played.san === movesRef.current[ply].san) {

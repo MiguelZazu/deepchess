@@ -667,6 +667,7 @@ export const EN: Record<string, string> = {
   '{n} para repasar hoy': '{n} due today',
   'Todo repasado ✓': 'All reviewed ✓',
   'Siguiente repaso': 'Next review',
+  '{san} también es teoría («{other}»), pero esta vez toca practicar «{name}». Prueba otra jugada: no cuenta como error.': '{san} is theory too (“{other}”), but this time we are practising “{name}”. Try another move: it does not count as a mistake.',
   'Es teoría (variante «{other}»), pero ahora estamos aprendiendo «{name}». Juega la jugada de esta variante.': 'That is theory (the “{other}” variation), but right now we are learning “{name}”. Play this variation\'s move.',
   // Calculation training
   peones: 'pawns',
@@ -752,7 +753,7 @@ export const EN: Record<string, string> = {
   Repertorio: 'Repertoire',
   'Desvíos del rival ({n})': 'Opponent\'s deviations ({n})',
   'Añade cursos a tu repertorio para practicarlo.': 'Add courses to your repertoire to practise it.',
-  'Práctica del repertorio: el rival elige sus jugadas según lo que más se juega, incluidos los desvíos. Responde con lo que has aprendido: vale cualquier jugada de tus cursos.': 'Repertoire practice: the opponent picks moves by how often they are played, deviations included. Answer with what you have learned: any move from your courses counts.',
+  'Práctica del repertorio: el rival elige sus jugadas según lo que más se juega, incluidos los desvíos. Responde con lo que has aprendido. Si juegas otra jugada de tus cursos no es error, pero te pedirá la de la variante que toca.': 'Repertoire practice: the opponent picks moves by how often they are played, deviations included. Answer with what you have learned. Another move from your courses is not a mistake, but you will be asked for the move of this line.',
   'Repertorio con blancas': 'Repertoire with White',
   'Repertorio con negras': 'Repertoire with Black',
   // Google Drive sync

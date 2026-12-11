@@ -960,13 +960,13 @@ function RepPractice({
             <ArrowLeft size={16} /> {t('Repertorio')}
           </button>
           <p className="fine-print">
-            {t('Práctica del repertorio: el rival elige sus jugadas según lo que más se juega, incluidos los desvíos. Responde con lo que has aprendido: vale cualquier jugada de tus cursos.')}
+            {t('Práctica del repertorio: el rival elige sus jugadas según lo que más se juega, incluidos los desvíos. Responde con lo que has aprendido. Si juegas otra jugada de tus cursos no es error, pero te pedirá la de la variante que toca.')}
           </p>
           <div className="card picked">
             <span className={`piece-dot ${side}`} />
             <div>
               <b>{side === 'white' ? t('Repertorio con blancas') : t('Repertorio con negras')}</b>
-              <div className="muted">{played ? `${tr((mine.find((c) => c.lines.includes(played)) ?? cur.course).name)} · ${tr(played.name)}` : '?'}</div>
+              <div className="muted">{played ? `${tr(cur.course.name)} · ${tr(played.name)}` : '?'}</div>
             </div>
           </div>
         </>
@@ -1097,6 +1097,7 @@ function Streak({ learned, onResult, onGo }: { learned: Picked[]; onResult: (l: 
     <Drill
       key={`${lineKey(cur.line)}-${streak}`}
       line={cur.line}
+      course={cur.course}
       mode="streak"
       runId={0}
       onResult={(perfect) => {

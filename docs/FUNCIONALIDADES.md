@@ -114,6 +114,7 @@ DeepChess es una app para analizar tus partidas y entrenar (problemas, cálculo 
   - **Jugar desde aquí**: sigues la partida contra Stockfish desde el final de la variante.
 - **Repaso espaciado**: cada variante aprendida vuelve a salir a los 1, 3, 7, 18, 45… días. Si la fallas, vuelve a empezar.
 - **Modo aleatorio (racha)**: variantes al azar de tus cursos, con racha y mejor racha.
+- En la práctica, la racha y la práctica del repertorio, si juegas una jugada de teoría de otra variante (o de otro curso de tu repertorio) no cuenta como error, pero te pide la de la variante que toca: así se practican todas, no solo la favorita.
 - **Más aperturas de la base de datos**: 3.865 aperturas con nombre (lichess chess-openings), para practicar sin teoría escrita.
 
 ### Mapa de aperturas
