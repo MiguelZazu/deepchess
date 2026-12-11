@@ -4375,3 +4375,30 @@ button.link:hover {
   padding-top: 7px;
   padding-bottom: 7px;
 }
+
+/* ---------- Google Drive sync ---------- */
+.sync-card .card-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sync-card .fine-print {
+  margin: 0 0 10px;
+}
+.sync-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 8px;
+  font-size: 13.5px;
+}
+.sync-error {
+  color: #e0a94a;
+  font-size: 13px;
+  margin: 0 0 8px;
+}
+.sync-card p.good {
+  color: var(--good);
+  margin: 0 0 8px;
+  font-size: 13px;
+}

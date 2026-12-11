@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { SyncCard } from '../components/SyncCard';
 import { ImagePlus, Languages, Play, RotateCcw, Trash2, Upload } from 'lucide-react';
 import { LANGS, t } from '../i18n';
 import { clearReviews, DEFAULT_SETTINGS, MAX_REVIEWS, reviewCount } from '../lib/storage';
@@ -758,6 +759,7 @@ function DataTab({ settings, onChange }: Props) {
           </button>
         </Row>
       </section>
+      <SyncCard />
       <section className="card credits">
         <h3 className="card-title">{t('Créditos')}</h3>
         <p className="fine-print">

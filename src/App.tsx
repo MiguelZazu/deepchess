@@ -73,6 +73,17 @@ export default function App() {
   const engine = useEngineState();
   const mobile = useIsMobile();
   const [menuOpen, setMenuOpen] = useState(false);
+  // Progress brought from Google Drive: reload what the app keeps in memory and redraw the page.
+  const [syncKey, setSyncKey] = useState(0);
+  useEffect(() => {
+    const onSynced = () => {
+      setSettings(loadSettings());
+      setAccounts(loadAccounts());
+      setSyncKey((k) => k + 1);
+    };
+    window.addEventListener('dc-synced', onSynced);
+    return () => window.removeEventListener('dc-synced', onSynced);
+  }, []);
   // The language is global; setting it during render makes every child use it immediately.
   setLang(settings.language);
 
@@ -250,7 +261,7 @@ export default function App() {
         </div>
       </nav>
 
-      <main className="main">
+      <main className="main" key={syncKey}>
         {route.name === 'home' && (
           <HomeView
             accounts={accounts}

@@ -7,7 +7,7 @@ import { VitePWA } from 'vite-plugin-pwa';
 const base = process.env.BASE ?? '/';
 
 // Content-Security-Policy: only our own code runs; network access is limited to the two chess APIs.
-const CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: https:; connect-src 'self' https://api.chess.com https://lichess.org; object-src 'none'; base-uri 'self'; form-action 'none'";
+const CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: https:; connect-src 'self' https://api.chess.com https://lichess.org https://www.googleapis.com https://oauth2.googleapis.com; object-src 'none'; base-uri 'self'; form-action 'none'";
 const csp = {
   name: 'deepchess-csp',
   apply: 'build' as const,
