@@ -1,6 +1,7 @@
 // Move sounds. Packs are either recordings bundled in public/sounds (free licenses, see CREDITS below)
 // or synthesized with the Web Audio API. The user can also upload their own sounds (IndexedDB).
 import { createStore, del, get, set } from 'idb-keyval';
+import { noteBlob } from './gsync';
 import { Chess } from 'chess.js';
 import { t } from '../i18n';
 import type { CustomSoundSlot, SoundPack, SoundSettings } from './types';
@@ -255,12 +256,14 @@ export async function saveCustomSound(slot: CustomSoundSlot, file: File) {
   const buf = await decode(file);
   if (buf.duration > MAX_SOUND_SECONDS) throw new Error(t('El sonido no puede durar más de 3 segundos.'));
   await set(slot, { name: file.name.slice(0, 80), blob: file } satisfies StoredSound, store);
+  noteBlob('sound', slot);
   buffers[slot] = buf;
 }
 
 export async function deleteCustomSound(slot: CustomSoundSlot) {
   delete buffers[slot];
   await del(slot, store).catch(() => undefined);
+  noteBlob('sound', slot, true);
 }
 
 export async function customSoundNames(): Promise<Partial<Record<CustomSoundSlot, string>>> {

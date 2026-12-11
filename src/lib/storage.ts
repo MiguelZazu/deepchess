@@ -4,6 +4,7 @@ import { REVIEW_VERSION } from '../analysis/review';
 import { DEFAULT_APPEARANCE } from './appearance';
 import { DEFAULT_SOUND, normalizePack } from './sound';
 import { detectLang } from '../i18n';
+import { noteBlob } from './gsync';
 
 const reviewStore = createStore('deepchess', 'reviews');
 
@@ -151,6 +152,7 @@ export async function putReview(r: GameReview, engine: string) {
   markAnalyzed(r.gameId, r.accuracy);
   try {
     await set(reviewKey(r.gameId, r.depth, engine), r, reviewStore);
+    noteBlob('review', reviewKey(r.gameId, r.depth, engine));
     await pruneReviews();
   } catch {
     /* ignore quota errors */
@@ -163,7 +165,9 @@ async function pruneReviews() {
   const seen = loadAnalyzed();
   const at = (k: string) => seen[gameIdOfKey(k)]?.at ?? 0;
   all.sort((a, b) => at(a) - at(b));
-  await delMany(all.slice(0, all.length - MAX_REVIEWS), reviewStore);
+  const old = all.slice(0, all.length - MAX_REVIEWS);
+  await delMany(old, reviewStore);
+  for (const k of old) noteBlob('review', k, true);
 }
 export async function reviewCount(): Promise<number> {
   try {
@@ -173,6 +177,7 @@ export async function reviewCount(): Promise<number> {
   }
 }
 export async function clearReviews() {
+  for (const k of await keys(reviewStore).catch(() => [])) noteBlob('review', String(k), true);
   await clear(reviewStore);
   writeLS('dc:recent', []);
   writeLS('dc:analyzed', {});

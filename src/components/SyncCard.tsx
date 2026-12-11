@@ -23,6 +23,7 @@ export function SyncCard() {
   const native = Capacitor.isNativePlatform() || !location.protocol.startsWith('http');
   const run = async () => {
     setBusy(true);
+    setResult(null);
     const r = await syncNow();
     setBusy(false);
     setResult(r);
@@ -45,7 +46,7 @@ export function SyncCard() {
         {state.connected ? <Cloud size={18} /> : <CloudOff size={18} />} {t('Sincronizar con Google Drive')}
       </h3>
       <p className="fine-print">
-        {t('Guarda tu progreso (cursos, problemas, repertorio, cálculo, cuentas y ajustes) en una carpeta oculta de tu propio Google Drive, para tenerlo en todos tus dispositivos. Es gratis y no pasa por ningún servidor de DeepChess: la app solo puede ver su propio archivo, no el resto de tu Drive.')}{' '}
+        {t('Guarda todo lo de la app (progreso de cursos, problemas, cálculo y contrarreloj, repertorio, cuentas, análisis guardados, ajustes, imágenes y sonidos subidos) en una carpeta oculta de tu propio Google Drive, para tenerlo en todos tus dispositivos. Es gratis y no pasa por ningún servidor de DeepChess: la app solo puede ver sus propios archivos, no el resto de tu Drive. Solo el número de hilos del motor es propio de cada dispositivo.')}{' '}
         <a href={`${import.meta.env.BASE_URL}privacy.html`} target="_blank" rel="noreferrer">
           {t('Política de privacidad')}
         </a>
@@ -55,9 +56,10 @@ export function SyncCard() {
       ) : state.connected ? (
         <>
           <p className="sync-status">
-            {busy ? (
+            {busy || state.progress ? (
               <>
                 <Loader2 size={14} className="spin" /> {t('Sincronizando…')}
+                {state.progress ? ` ${t('{n} archivos', { n: state.progress })}` : ''}
               </>
             ) : state.last ? (
               t('Última sincronización: {when}', { when: ago(state.last) })

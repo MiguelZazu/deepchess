@@ -2,6 +2,7 @@
 import { createStore, del, get, set } from 'idb-keyval';
 import type { AssetSlot } from './types';
 import { t } from '../i18n';
+import { noteBlob } from './gsync';
 
 const store = createStore('deepchess-assets', 'assets');
 
@@ -43,8 +44,12 @@ export async function saveAsset(slot: AssetSlot, file: File): Promise<string> {
   canvas.getContext('2d')!.drawImage(img, 0, 0, canvas.width, canvas.height);
   const url = canvas.toDataURL(lim.type, 0.88);
   await set(slot, url, store);
+  noteBlob('asset', slot);
   return url;
 }
 
 export const getAsset = (slot: AssetSlot) => get<string>(slot, store).catch(() => undefined);
-export const deleteAsset = (slot: AssetSlot) => del(slot, store).catch(() => undefined);
+export const deleteAsset = (slot: AssetSlot) =>
+  del(slot, store)
+    .then(() => noteBlob('asset', slot, true))
+    .catch(() => undefined);

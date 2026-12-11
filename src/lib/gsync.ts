@@ -1,39 +1,46 @@
-// Sync of the progress through the user's own Google Drive: a hidden file in the app's private
-// folder of their Drive ("appDataFolder"). There is no server of ours: the browser talks to Google
-// directly with a token the user grants (OAuth, scope drive.appdata: the app only sees its own file).
+// Sync of everything the app keeps on the device through the user's own Google Drive, in the app's
+// private folder of their Drive ("appDataFolder"). There is no server of ours: the browser talks to
+// Google directly with a token the user grants (OAuth, scope drive.appdata: the app only sees its
+// own files).
 //
 // Sign-in goes through a full-page redirect instead of a popup: the page is cross-origin isolated
 // (COOP same-origin, for the multi-threaded engine), which cuts the link between a page and its
 // popups. Google sends the user back with the token in the address (#access_token=…).
 //
-// What is synced: the progress kept in localStorage (courses, puzzles, rush, calculation, the
-// repertoire, linked accounts, the accuracy index and the settings except the device-specific
-// ones). Saved reviews (IndexedDB) stay on each device: they can be big and are recomputed.
+// What is synced:
+// - every "dc:*" key of localStorage (progress, repertoire, accounts, settings…) inside one file,
+//   deepchess-sync.json. Progress from two devices is combined; for the rest the newest change wins.
+// - the IndexedDB stores (uploaded images, uploaded sounds, saved game reviews), one Drive file per
+//   item, listed in deepchess-sync.json with the time of its last change (or its deletion).
+// Only the engine threads stay per device (they depend on its processor), plus a few caches.
 import { Capacitor } from '@capacitor/core';
+import { createStore, del, get, keys, set, type UseStore } from 'idb-keyval';
 
 /** OAuth client of the app (not a secret: it only works from the addresses registered for it). */
 export const GOOGLE_CLIENT_ID = '924053257780-504fpjf7l2n353c3f8p7bih39p2bdq5f.apps.googleusercontent.com';
 
 const SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
 const FILE = 'deepchess-sync.json';
-const STATE = 'dc:gsync'; // connection state (not synced)
-const META = 'dc:sync-meta'; // when each synced key last changed on this device
+const STATE = 'dc:gsync'; // connection state
+const META = 'dc:sync-meta'; // when each localStorage key last changed on this device
+const BMETA = 'dc:sync-blobs'; // when each IndexedDB item last changed on this device
 const RETURN = 'dc:gsync-return'; // sessionStorage: where to go back after signing in
 const SILENT_TRIED = 'dc:gsync-silent'; // sessionStorage: one silent sign-in per session
 
-export const SYNC_KEYS = [
-  'dc:courses',
-  'dc:course-streak',
-  'dc:repertoire',
-  'dc:puzzles',
-  'dc:rush',
-  'dc:calc',
-  'dc:accounts',
-  'dc:analyzed',
-  'dc:settings',
-] as const;
-type Key = (typeof SYNC_KEYS)[number];
-const isKey = (k: string): k is Key => (SYNC_KEYS as readonly string[]).includes(k);
+/** Keys that belong to this device or are caches that are downloaded again. */
+const LOCAL_ONLY = new Set([STATE, META, BMETA, 'dc:my-games']);
+const isKey = (k: string) => k.startsWith('dc:') && !LOCAL_ONLY.has(k);
+
+/** IndexedDB stores that are synced (database and store names as the app creates them). */
+const BLOB_STORES = {
+  asset: ['deepchess-assets', 'assets'], // uploaded images (data URLs)
+  sound: ['deepchess-sounds', 'sounds'], // uploaded sounds ({ name, blob })
+  review: ['deepchess', 'reviews'], // saved game reviews
+} as const;
+export type BlobStore = keyof typeof BLOB_STORES;
+const stores = {} as Record<BlobStore, UseStore>;
+const idb = (s: BlobStore) => (stores[s] ??= createStore(BLOB_STORES[s][0], BLOB_STORES[s][1]));
+const blobId = (s: BlobStore, key: string) => `${s}|${key}`;
 
 export interface SyncState {
   connected: boolean;
@@ -41,13 +48,20 @@ export interface SyncState {
   exp?: number; // token expiry (ms)
   last?: number; // last successful sync
   error?: string;
+  progress?: string; // e.g. "12/40" while files are being transferred
 }
 
+interface BlobEntry {
+  at: number; // last change
+  id?: string; // Drive file id
+  del?: boolean; // deleted
+}
 interface Snapshot {
-  v: 1;
+  v: 2;
   at: number;
-  meta: Partial<Record<Key, number>>;
-  data: Partial<Record<Key, string>>;
+  meta: Record<string, number>; // key → last change (a key in meta but not in data was removed)
+  data: Record<string, string>;
+  blobs: Record<string, BlobEntry>;
 }
 
 // ------------------------------------------------------------------ state
@@ -157,27 +171,57 @@ export function renewOnStart(): boolean {
 
 let applying = false;
 let timer: number | undefined;
-function readMeta(): Partial<Record<Key, number>> {
+function readJSON<T>(key: string): T {
   try {
-    return JSON.parse(localStorage.getItem(META) ?? '{}');
+    return JSON.parse(localStorage.getItem(key) ?? '{}') as T;
   } catch {
-    return {};
+    return {} as T;
   }
 }
+const origSet = Storage.prototype.setItem;
+const writeJSON = (key: string, v: unknown) => {
+  try {
+    origSet.call(localStorage, key, JSON.stringify(v));
+  } catch {
+    /* quota */
+  }
+};
+function scheduleSync() {
+  if (!validToken()) return;
+  clearTimeout(timer);
+  timer = window.setTimeout(() => {
+    timer = undefined;
+    void syncNow();
+  }, 8000);
+}
+function noteKey(k: string) {
+  const meta = readJSON<Record<string, number>>(META);
+  meta[k] = Date.now();
+  writeJSON(META, meta);
+  scheduleSync();
+}
+/** Called by the app whenever it writes or deletes an item of a synced IndexedDB store. */
+export function noteBlob(store: BlobStore, key: string, deleted = false) {
+  if (applying) return;
+  const meta = readJSON<Record<string, BlobEntry>>(BMETA);
+  meta[blobId(store, key)] = { at: Date.now(), ...(deleted ? { del: true } : {}) };
+  writeJSON(BMETA, meta);
+  scheduleSync();
+}
+
 /** Notes when each synced key changes, and syncs a few seconds after the last change. */
 export function trackChanges() {
-  const orig = Storage.prototype.setItem;
+  const origRemove = Storage.prototype.removeItem;
   Storage.prototype.setItem = function (k: string, v: string) {
-    const same = this === localStorage && isKey(k) && this.getItem(k) === String(v);
-    orig.call(this, k, v);
-    if (same || applying || this !== localStorage || !isKey(k)) return;
-    const meta = readMeta();
-    meta[k] = Date.now();
-    orig.call(this, META, JSON.stringify(meta));
-    if (validToken()) {
-      clearTimeout(timer);
-      timer = window.setTimeout(() => void syncNow(), 8000);
-    }
+    const watch = this === localStorage && isKey(k) && !applying;
+    const same = watch && this.getItem(k) === String(v);
+    origSet.call(this, k, v);
+    if (watch && !same) noteKey(k);
+  };
+  Storage.prototype.removeItem = function (k: string) {
+    const watch = this === localStorage && isKey(k) && !applying && this.getItem(k) !== null;
+    origRemove.call(this, k);
+    if (watch) noteKey(k);
   };
   // Leaving the page or switching apps: send what is pending.
   document.addEventListener('visibilitychange', () => {
@@ -204,12 +248,13 @@ type Obj = Record<string, unknown>;
  * Two versions of one key → the merged one. Progress is combined (nothing done on either device is
  * lost); for the rest the most recent change wins.
  */
-function mergeKey(k: Key, a: string | undefined, b: string | undefined, aNewer: boolean): string | undefined {
-  if (a === undefined) return b;
-  if (b === undefined) return a;
+function mergeKey(k: string, a: string, b: string, aNewer: boolean): string {
   const A = parse<Obj>(a);
   const B = parse<Obj>(b);
-  if (!A || !B) return aNewer ? a : b;
+  if (!A || !B || typeof A !== 'object' || typeof B !== 'object') {
+    if (k === 'dc:course-streak') return String(Math.max(Number(a) || 0, Number(b) || 0));
+    return aNewer ? a : b;
+  }
   const newer = aNewer ? A : B;
   switch (k) {
     case 'dc:courses': {
@@ -239,51 +284,58 @@ function mergeKey(k: Key, a: string | undefined, b: string | undefined, aNewer: 
       const uniq = runs.filter((r) => !seen.has(r.at) && seen.add(r.at)).sort((x, y) => y.at - x.at).slice(0, 100);
       return JSON.stringify({ ...newer, best, runs: uniq });
     }
-    case 'dc:course-streak':
-      return String(Math.max(Number(a) || 0, Number(b) || 0));
     case 'dc:analyzed':
       return JSON.stringify(aNewer ? { ...B, ...A } : { ...A, ...B });
-    case 'dc:accounts': {
-      const all = [...(newer as unknown as Obj[]), ...((aNewer ? B : A) as unknown as Obj[])];
+    case 'dc:accounts':
+    case 'dc:recent': {
+      if (!Array.isArray(A) || !Array.isArray(B)) return aNewer ? a : b;
+      const id = (x: Obj) => (k === 'dc:accounts' ? `${x.platform}|${x.username}` : String((x.game as Obj | undefined)?.id ?? JSON.stringify(x)));
+      const all = (aNewer ? [...A, ...B] : [...B, ...A]) as Obj[];
       const seen = new Set<string>();
-      return JSON.stringify(all.filter((x) => !seen.has(`${x.platform}|${x.username}`) && seen.add(`${x.platform}|${x.username}`)));
+      return JSON.stringify(all.filter((x) => !seen.has(id(x)) && seen.add(id(x))).slice(0, k === 'dc:recent' ? 24 : 50));
     }
     default:
       return aNewer ? a : b;
   }
 }
 
-function snapshot(): Snapshot {
-  const data: Snapshot['data'] = {};
-  for (const k of SYNC_KEYS) {
-    const v = localStorage.getItem(k);
-    if (v !== null) data[k] = v;
+function localSnapshot(): Pick<Snapshot, 'meta' | 'data'> {
+  const data: Record<string, string> = {};
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i)!;
+    if (isKey(k)) data[k] = localStorage.getItem(k)!;
   }
-  return { v: 1, at: Date.now(), meta: readMeta(), data };
+  return { meta: readJSON<Record<string, number>>(META), data };
 }
 
-export function merge(local: Snapshot, remote: Snapshot | null): Snapshot {
+export function mergeData(local: Pick<Snapshot, 'meta' | 'data'>, remote: Pick<Snapshot, 'meta' | 'data'> | null): Pick<Snapshot, 'meta' | 'data'> {
   if (!remote) return local;
-  const out: Snapshot = { v: 1, at: Date.now(), meta: {}, data: {} };
-  for (const k of SYNC_KEYS) {
+  const out: Pick<Snapshot, 'meta' | 'data'> = { meta: {}, data: {} };
+  const all = new Set([...Object.keys(local.data), ...Object.keys(remote.data), ...Object.keys(local.meta), ...Object.keys(remote.meta)]);
+  for (const k of all) {
+    if (!isKey(k)) continue;
     const lt = local.meta[k] ?? 0;
     const rt = remote.meta[k] ?? 0;
-    const v = mergeKey(k, local.data[k], remote.data[k], lt >= rt);
+    const a = local.data[k];
+    const b = remote.data[k];
+    let v: string | undefined;
+    if (a === undefined || b === undefined) {
+      // Present on one side only: a removal wins if it is the newer change.
+      const present = a ?? b;
+      const presentAt = a !== undefined ? lt : rt;
+      const absentAt = a !== undefined ? rt : lt;
+      v = absentAt > presentAt ? undefined : present;
+    } else v = mergeKey(k, a, b, lt >= rt);
     if (v !== undefined) out.data[k] = v;
-    out.meta[k] = Math.max(lt, rt) || undefined;
+    const t = Math.max(lt, rt);
+    if (t) out.meta[k] = t;
   }
-  // Settings that belong to this device: engine threads, engine build, uploaded piece images.
+  // The engine threads depend on this device's processor.
   const mine = parse<Obj>(local.data['dc:settings']);
   const merged = parse<Obj>(out.data['dc:settings']);
-  if (mine && merged) {
-    const ap = merged.appearance as Obj | undefined;
-    const myAp = mine.appearance as Obj | undefined;
-    out.data['dc:settings'] = JSON.stringify({
-      ...merged,
-      threads: mine.threads,
-      engine: mine.engine,
-      ...(ap ? { appearance: { ...ap, assets: myAp?.assets } } : {}),
-    });
+  if (merged) {
+    const cores = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 2 : 2;
+    out.data['dc:settings'] = JSON.stringify({ ...merged, threads: mine?.threads ?? Math.max(1, cores - 1) });
   }
   return out;
 }
@@ -294,34 +346,136 @@ class AuthError extends Error {}
 async function drive(token: string, url: string, init: RequestInit = {}) {
   const res = await fetch(url, { ...init, headers: { ...(init.headers ?? {}), Authorization: `Bearer ${token}` } });
   if (res.status === 401 || res.status === 403) throw new AuthError(String(res.status));
+  if (res.status === 404) return null;
   if (!res.ok) throw new Error(`Drive ${res.status}`);
   return res;
 }
 async function findFile(token: string): Promise<string | null> {
   const q = new URLSearchParams({ spaces: 'appDataFolder', q: `name='${FILE}'`, fields: 'files(id)', pageSize: '1' });
   const r = await drive(token, `https://www.googleapis.com/drive/v3/files?${q}`);
-  const j = (await r.json()) as { files?: { id: string }[] };
-  return j.files?.[0]?.id ?? null;
+  const j = (await r?.json()) as { files?: { id: string }[] } | undefined;
+  return j?.files?.[0]?.id ?? null;
 }
-async function upload(token: string, id: string | null, snap: Snapshot) {
-  const body = JSON.stringify(snap);
+/** Creates (id null) or replaces a file in the app folder. Returns its id. */
+async function putFile(token: string, id: string | null, name: string, body: string): Promise<string> {
   if (id) {
-    await drive(token, `https://www.googleapis.com/upload/drive/v3/files/${id}?uploadType=media`, {
+    const r = await drive(token, `https://www.googleapis.com/upload/drive/v3/files/${id}?uploadType=media`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body,
     });
-    return;
+    if (r) return id;
   }
   const boundary = `dc${Math.random().toString(36).slice(2)}`;
   const multipart =
-    `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name: FILE, parents: ['appDataFolder'] })}\r\n` +
+    `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name, parents: ['appDataFolder'] })}\r\n` +
     `--${boundary}\r\nContent-Type: application/json\r\n\r\n${body}\r\n--${boundary}--`;
-  await drive(token, 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart', {
+  const r = await drive(token, 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id', {
     method: 'POST',
     headers: { 'Content-Type': `multipart/related; boundary=${boundary}` },
     body: multipart,
   });
+  return ((await r!.json()) as { id: string }).id;
+}
+const getFile = async (token: string, id: string) => (await drive(token, `https://www.googleapis.com/drive/v3/files/${id}?alt=media`))?.text();
+const deleteFile = (token: string, id: string) => drive(token, `https://www.googleapis.com/drive/v3/files/${id}`, { method: 'DELETE' }).catch(() => null);
+
+// IndexedDB values ↔ text (sounds hold a Blob).
+const blobToDataUrl = (b: Blob) =>
+  new Promise<string>((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(r.result as string);
+    r.onerror = () => rej(r.error);
+    r.readAsDataURL(b);
+  });
+async function encode(value: unknown): Promise<string> {
+  if (value && typeof value === 'object' && (value as { blob?: unknown }).blob instanceof Blob) {
+    const v = value as { blob: Blob };
+    return JSON.stringify({ ...v, blob: { $blob: await blobToDataUrl(v.blob) } });
+  }
+  return JSON.stringify(value);
+}
+async function decodeValue(text: string): Promise<unknown> {
+  const v = JSON.parse(text) as { blob?: { $blob?: string } };
+  if (v && typeof v === 'object' && v.blob?.$blob) return { ...v, blob: await (await fetch(v.blob.$blob)).blob() };
+  return v;
+}
+
+/** Runs the jobs a few at a time. */
+async function pool(jobs: (() => Promise<void>)[], n = 4, onDone?: (done: number) => void) {
+  let i = 0;
+  let done = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(n, jobs.length) }, async () => {
+      while (i < jobs.length) {
+        await jobs[i++]();
+        onDone?.(++done);
+      }
+    }),
+  );
+}
+
+/** Items of the synced IndexedDB stores, with the time of their last change on this device. */
+async function localBlobs(): Promise<Record<string, BlobEntry>> {
+  const meta = readJSON<Record<string, BlobEntry>>(BMETA);
+  const out: Record<string, BlobEntry> = {};
+  for (const s of Object.keys(BLOB_STORES) as BlobStore[]) {
+    let ks: IDBValidKey[] = [];
+    try {
+      ks = await keys(idb(s));
+    } catch {
+      /* store not created yet */
+    }
+    // Items saved before sync was turned on count as very old: the Drive copy wins over them.
+    for (const k of ks) out[blobId(s, String(k))] = meta[blobId(s, String(k))]?.del ? { at: 1 } : (meta[blobId(s, String(k))] ?? { at: 1 });
+  }
+  for (const [id, m] of Object.entries(meta)) if (m.del && !out[id]) out[id] = m;
+  return out;
+}
+
+async function syncBlobs(token: string, remote: Record<string, BlobEntry>): Promise<{ blobs: Record<string, BlobEntry>; changed: boolean }> {
+  const local = await localBlobs();
+  const out: Record<string, BlobEntry> = { ...remote };
+  const newMeta: Record<string, BlobEntry> = {};
+  const jobs: (() => Promise<void>)[] = [];
+  let changed = false;
+  for (const id of new Set([...Object.keys(local), ...Object.keys(remote)])) {
+    const [s, ...rest] = id.split('|');
+    const store = s as BlobStore;
+    const key = rest.join('|');
+    if (!(store in BLOB_STORES)) continue;
+    const l = local[id];
+    const r = remote[id];
+    if (l && (!r || l.at > r.at)) {
+      // This device has the newer version (or the only one): upload it, or delete the Drive copy.
+      newMeta[id] = { at: l.at, ...(l.del ? { del: true } : {}) };
+      if (l.del) {
+        if (r?.id) jobs.push(async () => void (await deleteFile(token, r.id!)));
+        out[id] = { at: l.at, del: true };
+      } else
+        jobs.push(async () => {
+          const value = await get(key, idb(store));
+          if (value === undefined) return;
+          out[id] = { at: l.at, id: await putFile(token, r?.id ?? null, `b-${id}`, await encode(value)) };
+        });
+    } else if (r && (!l || r.at > l.at)) {
+      // Drive has the newer version: bring it here (or delete it here).
+      newMeta[id] = { at: r.at, ...(r.del ? { del: true } : {}) };
+      jobs.push(async () => {
+        if (r.del) await del(key, idb(store)).catch(() => undefined);
+        else if (r.id) {
+          const text = await getFile(token, r.id);
+          if (text === undefined) return;
+          await set(key, await decodeValue(text), idb(store));
+        }
+        changed = true;
+      });
+    } else if (l) newMeta[id] = l;
+  }
+  if (jobs.length > 3) patch({ progress: `0/${jobs.length}` });
+  await pool(jobs, 4, (d) => jobs.length > 3 && patch({ progress: `${d}/${jobs.length}` }));
+  writeJSON(BMETA, newMeta);
+  return { blobs: out, changed };
 }
 
 let running: Promise<SyncResult> | null = null;
@@ -341,34 +495,47 @@ async function doSync(): Promise<SyncResult> {
   }
   try {
     const id = await findFile(token);
-    const remote = id ? ((await (await drive(token, `https://www.googleapis.com/drive/v3/files/${id}?alt=media`)).json()) as Snapshot) : null;
-    const local = snapshot();
-    const merged = merge(local, remote?.v === 1 ? remote : null);
-    // Apply what changed here.
-    let changed = false;
+    const text = id ? await getFile(token, id) : undefined;
+    const raw = parse<Snapshot | { v: 1; meta: Record<string, number>; data: Record<string, string> }>(text);
+    const remote: Snapshot | null = raw ? { at: 0, blobs: {}, ...raw, v: 2 } : null;
+    // Files first, so that images and sounds are there when the settings that use them arrive.
     applying = true;
+    let blobs: Awaited<ReturnType<typeof syncBlobs>>;
     try {
-      for (const k of SYNC_KEYS) {
-        const v = merged.data[k];
-        if (v !== undefined && v !== local.data[k]) {
-          localStorage.setItem(k, v);
-          changed = true;
-        }
-      }
-      localStorage.setItem(META, JSON.stringify(merged.meta));
+      blobs = await syncBlobs(token, remote?.blobs ?? {});
     } finally {
       applying = false;
     }
-    if (!remote || JSON.stringify(remote.data) !== JSON.stringify(merged.data)) await upload(token, id, merged);
-    patch({ last: Date.now(), error: undefined });
+    const local = localSnapshot();
+    const merged = mergeData(local, remote);
+    let changed = blobs.changed;
+    applying = true;
+    try {
+      for (const k of new Set([...Object.keys(local.data), ...Object.keys(merged.data)])) {
+        const v = merged.data[k];
+        if (v === local.data[k]) continue;
+        if (v === undefined) localStorage.removeItem(k);
+        else localStorage.setItem(k, v);
+        changed = true;
+      }
+      writeJSON(META, merged.meta);
+    } finally {
+      applying = false;
+    }
+    const snap: Snapshot = { v: 2, at: Date.now(), ...merged, blobs: blobs.blobs };
+    if (!remote || JSON.stringify([remote.data, remote.meta, remote.blobs]) !== JSON.stringify([snap.data, snap.meta, snap.blobs])) {
+      await putFile(token, id, FILE, JSON.stringify(snap));
+    }
+    patch({ last: Date.now(), error: undefined, progress: undefined });
     if (changed) window.dispatchEvent(new Event('dc-synced'));
     return 'ok';
   } catch (e) {
+    applying = false;
     if (e instanceof AuthError) {
-      patch({ token: undefined, error: 'reconnect' });
+      patch({ token: undefined, error: 'reconnect', progress: undefined });
       return 'auth';
     }
-    patch({ error: 'network' });
+    patch({ error: 'network', progress: undefined });
     return 'error';
   }
 }
