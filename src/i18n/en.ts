@@ -773,4 +773,5 @@ export const EN: Record<string, string> = {
   'Sincronizar ahora': 'Sync now',
   Desconectar: 'Disconnect',
   'Conectar con Google Drive': 'Connect Google Drive',
+  'Política de privacidad': 'Privacy policy',
 };

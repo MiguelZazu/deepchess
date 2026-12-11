@@ -45,7 +45,10 @@ export function SyncCard() {
         {state.connected ? <Cloud size={18} /> : <CloudOff size={18} />} {t('Sincronizar con Google Drive')}
       </h3>
       <p className="fine-print">
-        {t('Guarda tu progreso (cursos, problemas, repertorio, cálculo, cuentas y ajustes) en una carpeta oculta de tu propio Google Drive, para tenerlo en todos tus dispositivos. Es gratis y no pasa por ningún servidor de DeepChess: la app solo puede ver su propio archivo, no el resto de tu Drive.')}
+        {t('Guarda tu progreso (cursos, problemas, repertorio, cálculo, cuentas y ajustes) en una carpeta oculta de tu propio Google Drive, para tenerlo en todos tus dispositivos. Es gratis y no pasa por ningún servidor de DeepChess: la app solo puede ver su propio archivo, no el resto de tu Drive.')}{' '}
+        <a href={`${import.meta.env.BASE_URL}privacy.html`} target="_blank" rel="noreferrer">
+          {t('Política de privacidad')}
+        </a>
       </p>
       {native || !syncAvailable() ? (
         <p className="muted">{t('Disponible en la versión web (también en el navegador del móvil). Google no permite iniciar sesión dentro de esta app.')}</p>
