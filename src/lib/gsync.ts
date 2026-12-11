@@ -357,13 +357,21 @@ function localSnapshot(): Pick<Snapshot, 'meta' | 'data'> {
   return { meta: readJSON<Record<string, number>>(META), data };
 }
 
-export function mergeData(local: Pick<Snapshot, 'meta' | 'data'>, remote: Pick<Snapshot, 'meta' | 'data'> | null): Pick<Snapshot, 'meta' | 'data'> {
+/**
+ * `adopt`: first sync of this device. What it already had loses against the Drive copy (except
+ * progress, which is always combined): the copy in Drive is the reference for a new device.
+ */
+export function mergeData(
+  local: Pick<Snapshot, 'meta' | 'data'>,
+  remote: Pick<Snapshot, 'meta' | 'data'> | null,
+  adopt = false,
+): Pick<Snapshot, 'meta' | 'data'> {
   if (!remote) return local;
   const out: Pick<Snapshot, 'meta' | 'data'> = { meta: {}, data: {} };
   const all = new Set([...Object.keys(local.data), ...Object.keys(remote.data), ...Object.keys(local.meta), ...Object.keys(remote.meta)]);
   for (const k of all) {
     if (!isKey(k)) continue;
-    const lt = local.meta[k] ?? 0;
+    const lt = adopt ? 0 : (local.meta[k] ?? 0);
     const rt = remote.meta[k] ?? 0;
     const a = local.data[k];
     const b = remote.data[k];
@@ -374,7 +382,7 @@ export function mergeData(local: Pick<Snapshot, 'meta' | 'data'>, remote: Pick<S
       const presentAt = a !== undefined ? lt : rt;
       const absentAt = a !== undefined ? rt : lt;
       v = absentAt > presentAt ? undefined : present;
-    } else v = mergeKey(k, a, b, lt >= rt);
+    } else v = mergeKey(k, a, b, lt > rt); // on a tie the Drive copy wins
     if (v !== undefined) out.data[k] = v;
     const t = Math.max(lt, rt);
     if (t) out.meta[k] = t;
@@ -392,12 +400,23 @@ export function mergeData(local: Pick<Snapshot, 'meta' | 'data'>, remote: Pick<S
 // ------------------------------------------------------------------ Drive
 
 class AuthError extends Error {}
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** Drive request. Retries when Google asks to slow down (many files in a row) or fails briefly. */
 async function drive(token: string, url: string, init: RequestInit = {}) {
-  const res = await fetch(url, { ...init, headers: { ...(init.headers ?? {}), Authorization: `Bearer ${token}` } });
-  if (res.status === 401 || res.status === 403) throw new AuthError(String(res.status));
-  if (res.status === 404) return null;
-  if (!res.ok) throw new Error(`Drive ${res.status}`);
-  return res;
+  for (let attempt = 0; ; attempt++) {
+    const res = await fetch(url, { ...init, headers: { ...(init.headers ?? {}), Authorization: `Bearer ${token}` } });
+    if (res.ok) return res;
+    if (res.status === 404) return null;
+    if (res.status === 401) throw new AuthError('401');
+    let retry = res.status === 429 || res.status >= 500;
+    if (res.status === 403) {
+      const reason = await res.text().catch(() => '');
+      if (!/rateLimit|RateLimit|quota/.test(reason)) throw new AuthError('403');
+      retry = true;
+    }
+    if (!retry || attempt >= 5) throw new Error(`Drive ${res.status}`);
+    await wait(Math.min(16000, 1000 * 2 ** attempt) + Math.random() * 500);
+  }
 }
 async function findFile(token: string): Promise<string | null> {
   const q = new URLSearchParams({ spaces: 'appDataFolder', q: `name='${FILE}'`, fields: 'files(id)', pageSize: '1' });
@@ -465,7 +484,7 @@ async function pool(jobs: (() => Promise<void>)[], n = 4, onDone?: (done: number
 }
 
 /** Items of the synced IndexedDB stores, with the time of their last change on this device. */
-async function localBlobs(): Promise<Record<string, BlobEntry>> {
+async function localBlobs(adopt: boolean): Promise<Record<string, BlobEntry>> {
   const meta = readJSON<Record<string, BlobEntry>>(BMETA);
   const out: Record<string, BlobEntry> = {};
   for (const s of Object.keys(BLOB_STORES) as BlobStore[]) {
@@ -476,18 +495,41 @@ async function localBlobs(): Promise<Record<string, BlobEntry>> {
       /* store not created yet */
     }
     // Items saved before sync was turned on count as very old: the Drive copy wins over them.
-    for (const k of ks) out[blobId(s, String(k))] = meta[blobId(s, String(k))]?.del ? { at: 1 } : (meta[blobId(s, String(k))] ?? { at: 1 });
+    // On a device's first sync everything it has counts as old too.
+    for (const k of ks) {
+      const m = meta[blobId(s, String(k))];
+      out[blobId(s, String(k))] = !m || m.del || adopt ? { at: 1 } : m;
+    }
   }
-  for (const [id, m] of Object.entries(meta)) if (m.del && !out[id]) out[id] = m;
+  if (!adopt) for (const [id, m] of Object.entries(meta)) if (m.del && !out[id]) out[id] = m;
   return out;
 }
 
-async function syncBlobs(token: string, remote: Record<string, BlobEntry>): Promise<{ blobs: Record<string, BlobEntry>; changed: boolean }> {
-  const local = await localBlobs();
+async function syncBlobs(
+  token: string,
+  remote: Record<string, BlobEntry>,
+  adopt: boolean,
+): Promise<{ blobs: Record<string, BlobEntry>; changed: boolean; failed: number }> {
+  const local = await localBlobs(adopt);
   const out: Record<string, BlobEntry> = { ...remote };
   const newMeta: Record<string, BlobEntry> = {};
   const jobs: (() => Promise<void>)[] = [];
   let changed = false;
+  let failed = 0;
+  // A file that fails is left as it was (Drive entry and local note), so it is retried next time.
+  const guard = (id: string, l: BlobEntry | undefined, r: BlobEntry | undefined, job: () => Promise<void>) =>
+    jobs.push(async () => {
+      try {
+        await job();
+      } catch (e) {
+        if (e instanceof AuthError) throw e;
+        failed++;
+        if (l) newMeta[id] = l;
+        else delete newMeta[id];
+        if (r) out[id] = r;
+        else delete out[id];
+      }
+    });
   for (const id of new Set([...Object.keys(local), ...Object.keys(remote)])) {
     const [s, ...rest] = id.split('|');
     const store = s as BlobStore;
@@ -499,10 +541,10 @@ async function syncBlobs(token: string, remote: Record<string, BlobEntry>): Prom
       // This device has the newer version (or the only one): upload it, or delete the Drive copy.
       newMeta[id] = { at: l.at, ...(l.del ? { del: true } : {}) };
       if (l.del) {
-        if (r?.id) jobs.push(async () => void (await deleteFile(token, r.id!)));
+        if (r?.id) guard(id, l, r, async () => void (await deleteFile(token, r.id!)));
         out[id] = { at: l.at, del: true };
       } else
-        jobs.push(async () => {
+        guard(id, l, r, async () => {
           const value = await get(key, idb(store));
           if (value === undefined) return;
           out[id] = { at: l.at, id: await putFile(token, r?.id ?? null, `b-${id}`, await encode(value)) };
@@ -510,7 +552,7 @@ async function syncBlobs(token: string, remote: Record<string, BlobEntry>): Prom
     } else if (r && (!l || r.at > l.at)) {
       // Drive has the newer version: bring it here (or delete it here).
       newMeta[id] = { at: r.at, ...(r.del ? { del: true } : {}) };
-      jobs.push(async () => {
+      guard(id, l, r, async () => {
         if (r.del) await del(key, idb(store)).catch(() => undefined);
         else if (r.id) {
           const text = await getFile(token, r.id);
@@ -524,7 +566,7 @@ async function syncBlobs(token: string, remote: Record<string, BlobEntry>): Prom
   if (jobs.length > 3) patch({ progress: `0/${jobs.length}` });
   await pool(jobs, 4, (d) => jobs.length > 3 && patch({ progress: `${d}/${jobs.length}` }));
   writeJSON(BMETA, newMeta);
-  return { blobs: out, changed };
+  return { blobs: out, changed, failed };
 }
 
 let running: Promise<SyncResult> | null = null;
@@ -547,16 +589,17 @@ async function doSync(): Promise<SyncResult> {
     const text = id ? await getFile(token, id) : undefined;
     const raw = parse<Snapshot | { v: 1; meta: Record<string, number>; data: Record<string, string> }>(text);
     const remote: Snapshot | null = raw ? { at: 0, blobs: {}, ...raw, v: 2 } : null;
+    const adopt = !loadState().last && !!remote; // first sync of this device
     // Files first, so that images and sounds are there when the settings that use them arrive.
     applying = true;
     let blobs: Awaited<ReturnType<typeof syncBlobs>>;
     try {
-      blobs = await syncBlobs(token, remote?.blobs ?? {});
+      blobs = await syncBlobs(token, remote?.blobs ?? {}, adopt);
     } finally {
       applying = false;
     }
     const local = localSnapshot();
-    const merged = mergeData(local, remote);
+    const merged = mergeData(local, remote, adopt);
     let changed = blobs.changed;
     applying = true;
     try {
@@ -575,7 +618,7 @@ async function doSync(): Promise<SyncResult> {
     if (!remote || JSON.stringify([remote.data, remote.meta, remote.blobs]) !== JSON.stringify([snap.data, snap.meta, snap.blobs])) {
       await putFile(token, id, FILE, JSON.stringify(snap));
     }
-    patch({ last: Date.now(), error: undefined, progress: undefined });
+    patch({ last: Date.now(), error: blobs.failed ? `partial:${blobs.failed}` : undefined, progress: undefined });
     if (changed) window.dispatchEvent(new Event('dc-synced'));
     return 'ok';
   } catch (e) {

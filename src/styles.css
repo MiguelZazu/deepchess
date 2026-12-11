@@ -962,6 +962,15 @@ button.chip:hover {
   display: flex;
   gap: 8px;
 }
+/* Dragging a piece must never select text or start the browser's own drag of a selection or an
+   image: either one cancels the piece drag (the piece stays put and things turn blue). */
+.board-wrap,
+.board-wrap * {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-user-drag: none;
+  -webkit-touch-callout: none;
+}
 .board-wrap {
   flex: 1;
   min-width: 0;

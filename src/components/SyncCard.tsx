@@ -39,7 +39,9 @@ export function SyncCard() {
       ? t('La sesión con Google ha caducado: pulsa «Sincronizar ahora» para volver a conectar.')
       : state.error === 'denied'
         ? t('No se dio permiso en Google.')
-        : state.error === 'network'
+        : state.error?.startsWith('partial:')
+          ? t('{n} archivos no se pudieron sincronizar; se reintentará en la próxima sincronización.', { n: state.error.slice(8) })
+          : state.error === 'network'
           ? t('No se pudo contactar con Google Drive. Se reintentará más tarde.')
           : state.error
             ? t('Error de Google: {e}', { e: state.error })

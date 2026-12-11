@@ -248,7 +248,14 @@ export function Board({ fen, orientation, lastMove, badge, arrows = [], onMove, 
   }, [fen, orientation, lastMove?.from, lastMove?.to, badge?.square, badge?.classification, arrowsKey, highlightsKey, queued, marks, selected, targets, premoving, look, pieces, id, canMove, me, h]);
 
   return (
-    <div className="board-wrap">
+    <div
+      className="board-wrap"
+      // A press on the board clears any text selection and never starts a native drag (see styles.css).
+      onPointerDownCapture={(e) => {
+        if (e.button === 0) window.getSelection()?.removeAllRanges();
+      }}
+      onDragStartCapture={(e) => e.preventDefault()}
+    >
       <StableChessboard options={options} />
     </div>
   );
